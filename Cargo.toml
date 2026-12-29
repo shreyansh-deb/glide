@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/engine",
+    "crates/platform-win",
+    "crates/platform-mac",
+    "src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+crossbeam-channel = "0.5"
+tauri = { version = "2", features = [] }
+tauri-build = { version = "2", features = [] }
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_UI_Input",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+] }
+glide-engine = { path = "crates/engine" }
+glide-platform-win = { path = "crates/platform-win" }
+glide-platform-mac = { path = "crates/platform-mac" }

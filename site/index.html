@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="en" data-theme="oled">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Glide — Millimeter-accurate spatial trackpad utility</title>
+    <meta
+      name="description"
+      content="Turn raw 125 Hz multitouch data into edge slide bars, an instant anchor-to-glide cursor, and a bottom app glider. Built in Rust and Tauri v2 for macOS and Windows 11."
+    />
+    <meta property="og:title" content="Glide — Spatial Trackpad Utility" />
+    <meta
+      property="og:description"
+      content="Try millimeter edge rails, anchor-to-glide cursor warping, and the bottom app glider directly in your browser."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://shreyansh-deb.github.io/glide/" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+
+    <!-- FOUC-prevention theme initialization (default OLED, respects saved override) -->
+    <script>
+      (function () {
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        var pref = "oled";
+        try {
+          pref = localStorage.getItem("glide-site-theme") || "oled";
+        } catch (e) {}
+        var valid = { oled: 1, dark: 1, dusk: 1, light: 1, system: 1 };
+        if (!valid[pref]) pref = "oled";
+        var resolved = pref;
+        if (pref === "system") {
+          resolved = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "oled";
+          if (meta) meta.content = "light dark";
+        } else if (meta) {
+          meta.content = pref === "light" ? "light" : "dark";
+        }
+        document.documentElement.dataset.themePref = pref;
+        document.documentElement.dataset.theme = resolved;
+      })();
+    </script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#playground">Skip to interactive trackpad</a>
+
+    <!-- Top Sticky Navigation Header (100% solid opaque) -->
+    <header class="site-header">
+      <div class="container">
+        <div class="nav-pill g2-surface" data-g2-radius="22">
+          <a class="nav-brand" href="#top" aria-label="Glide home">
+            <img class="brand-logo" src="./favicon.svg" width="34" height="34" alt="" />
+            <span class="brand-text">
+              <span class="brand-name">Glide</span>
+              <span class="brand-tag">v0.1.0</span>
+            </span>
+          </a>
+
+          <nav class="nav-links" aria-label="Primary navigation">
+            <a href="#playground">Try It</a>
+            <a href="#features">Features</a>
+            <a href="#architecture">Architecture</a>
+            <a href="#build">Build</a>
+          </nav>
+
+          <div class="nav-actions">
+            <a
+              class="btn-repo"
+              href="https://github.com/shreyansh-deb/glide"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="View Glide on GitHub"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.64-1.34-2.22-.25-4.56-1.11-4.56-4.95 0-1.09.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.6 1.03 2.69 0 3.85-2.34 4.7-4.57 4.94.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2z" />
+              </svg>
+              <span>GitHub</span>
+            </a>
+
+            <button
+              type="button"
+              id="theme-cycle-btn"
+              class="btn-theme"
+              aria-label="Theme: OLED. Click to cycle theme."
+              title="Cycle theme (OLED, Dark, Dusk, Light, System)"
+            >
+              <span id="theme-icon" class="theme-icon" aria-hidden="true"></span>
+              <span id="theme-label">OLED</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main id="top">
+      <!-- Hero Section -->
+      <section class="hero container">
+        <div class="hero-copy">
+          <div class="hero-eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span class="tabular">Rust · Tauri v2 · macOS &amp; Windows 11 · MIT</span>
+          </div>
+          <h1>Turn raw trackpad glass into millimeter-accurate spatial controls.</h1>
+          <p class="hero-lead">
+            Glide reads 125 Hz multitouch coordinates directly from your hardware to unlock edge
+            slide bars for brightness, volume, and timeline scrubbing, an instant anchor-to-glide
+            cursor, and a bottom app switcher without breaking native gestures.
+          </p>
+          <div class="hero-ctas">
+            <a class="cta-primary" href="#playground">
+              <span>Try Interactive Pad</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14" />
+                <path d="m12 5 7 7-7 7" />
+              </svg>
+            </a>
+            <a
+              class="cta-secondary"
+              href="https://github.com/shreyansh-deb/glide"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span>View on GitHub</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="hero-stats" aria-label="Performance highlights">
+          <div class="stat-pill g2-surface" data-g2-radius="20">
+            <span class="stat-num tabular">125 Hz</span>
+            <span class="stat-lbl">Raw HID / Multitouch</span>
+          </div>
+          <div class="stat-pill g2-surface" data-g2-radius="20">
+            <span class="stat-num tabular">0 ms</span>
+            <span class="stat-lbl">Post-warp handoff</span>
+          </div>
+          <div class="stat-pill g2-surface" data-g2-radius="20">
+            <span class="stat-num tabular">&lt; 25 MB</span>
+            <span class="stat-lbl">Native Tauri footprint</span>
+          </div>
+          <div class="stat-pill g2-surface" data-g2-radius="20">
+            <span class="stat-num tabular">37 tests</span>
+            <span class="stat-lbl">Deterministic core</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Interactive Playground (The Star of the Page) -->
+      <section id="playground" class="section container" aria-labelledby="playground-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="playground-heading">Interactive Trackpad Sandbox</h2>
+            <p class="section-sub">
+              Drag directly on the simulated 157.8 × 97.6 mm glass with mouse or touch. Try the left,
+              right, top, and bottom rails, or click an outer corner to watch Anchor-to-Glide warp
+              and glide on the paired display.
+            </p>
+          </div>
+          <span id="sim-status-badge" class="live-status-pill" role="status" aria-live="polite">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="sim-status-text" class="tabular">Ready · Anchor armed</span>
+          </span>
+        </div>
+
+        <div class="playground-grid">
+          <!-- Left: Simulated 157.8 x 97.6 mm Trackpad -->
+          <div class="sandbox-card g2-surface" data-g2-radius="28">
+            <div class="card-top-bar">
+              <div class="card-top-left">
+                <span class="card-kicker">Simulated Trackpad</span>
+                <span class="card-dims tabular">157.8 × 97.6 mm (16:10)</span>
+              </div>
+              <span id="cooldown-chip" class="cooldown-chip tabular">Anchor ready</span>
+            </div>
+
+            <div class="pad-aspect-wrap">
+              <div class="pad-shell g2-surface" data-g2-radius="24" data-g2-elevated="true">
+                <canvas
+                  id="glide-pad-canvas"
+                  class="pad-canvas"
+                  aria-label="Interactive Glide trackpad simulator. Drag on left edge for brightness, right edge for volume, top edge for timeline scrub, bottom strip for app glider, or outer corners for anchor-to-glide cursor."
+                ></canvas>
+              </div>
+            </div>
+
+            <!-- Live Tabular Telemetry Strip -->
+            <div class="telemetry-strip" aria-live="polite">
+              <div class="tele-cell">
+                <span class="tele-key">Position</span>
+                <span id="tele-pos" class="tele-val tabular">0.0, 0.0 mm</span>
+              </div>
+              <div class="tele-cell">
+                <span class="tele-key">Zone</span>
+                <span id="tele-zone" class="tele-val">Idle</span>
+              </div>
+              <div class="tele-cell">
+                <span class="tele-key">Sample Rate</span>
+                <span id="tele-hz" class="tele-val tabular">0 Hz</span>
+              </div>
+              <div class="tele-cell">
+                <span class="tele-key">Gesture State</span>
+                <span id="tele-state" class="tele-val">Relative</span>
+              </div>
+            </div>
+
+            <!-- Control Strip -->
+            <div class="controls-strip">
+              <div class="control-group">
+                <span class="control-label">Audio ticks</span>
+                <div class="segmented" role="group" aria-label="Procedural audio tick profile">
+                  <button type="button" class="seg-btn is-selected" data-audio="OFF">Off</button>
+                  <button type="button" class="seg-btn" data-audio="DROPLET">Droplet</button>
+                  <button type="button" class="seg-btn" data-audio="WOOD">Wood</button>
+                  <button type="button" class="seg-btn" data-audio="GLASS">Glass</button>
+                </div>
+              </div>
+
+              <div class="control-group">
+                <span class="control-label">Anchor mode</span>
+                <div class="segmented" role="group" aria-label="Anchor cursor mapping mode">
+                  <button type="button" class="seg-btn is-selected" data-anchor="ContinuousInset">Continuous</button>
+                  <button type="button" class="seg-btn" data-anchor="QuadrantSnap">4 Corners</button>
+                </div>
+              </div>
+
+              <label class="switch-row">
+                <span class="control-label">Zone overlay</span>
+                <input id="toggle-zones" class="glide-switch" type="checkbox" switch checked />
+              </label>
+            </div>
+          </div>
+
+          <!-- Right: Paired Mini Screen Preview + Solid Floating HUD & App Glider -->
+          <div class="screen-card g2-surface" data-g2-radius="28">
+            <div class="card-top-bar">
+              <div class="card-top-left">
+                <span class="card-kicker">Paired Display Preview</span>
+                <span id="active-app-label" class="card-dims">Focused: Browser</span>
+              </div>
+              <div class="screen-indicators">
+                <span class="mini-metric tabular" title="Display brightness">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4" />
+                    <path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-17.07 7.07 1.41-1.41m11.32-11.32 1.41-1.41" />
+                  </svg>
+                  <span id="mini-brightness-val">78%</span>
+                </span>
+                <span class="mini-metric tabular" title="System volume">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                  </svg>
+                  <span id="mini-volume-val">62%</span>
+                </span>
+              </div>
+            </div>
+
+            <!-- Simulated Desktop Display -->
+            <div class="mini-display-wrap">
+              <div id="mini-display" class="mini-display g2-surface" data-g2-radius="20" data-g2-elevated="true">
+                <!-- Brightness dimmer layer (solid black opacity only, zero blur) -->
+                <div id="brightness-dimmer" class="brightness-dimmer" aria-hidden="true"></div>
+
+                <!-- Simulated menu bar -->
+                <div class="mock-menubar">
+                  <span id="mock-menu-app" class="mock-menu-app">Browser</span>
+                  <span class="mock-menu-right tabular">125 Hz · Solid</span>
+                </div>
+
+                <!-- Simulated Focused Window -->
+                <div id="mock-window" class="mock-window">
+                  <div class="mock-win-head">
+                    <div class="mock-traffic" aria-hidden="true">
+                      <span></span><span></span><span></span>
+                    </div>
+                    <span id="mock-win-title" class="mock-win-title">Browser — Glide Showcase</span>
+                  </div>
+
+                  <div class="mock-win-body">
+                    <div class="mock-video-player">
+                      <div class="mock-video-meta">
+                        <span id="mock-video-label" class="mock-video-label">Media Timeline Preview</span>
+                        <span id="mock-video-time" class="mock-video-time tabular">01:30 / 04:00</span>
+                      </div>
+                      <div class="mock-progress-track">
+                        <div id="mock-progress-fill" class="mock-progress-fill"></div>
+                      </div>
+                    </div>
+
+                    <div id="mock-app-content" class="mock-app-content">
+                      <div class="mock-line w-85"></div>
+                      <div class="mock-line w-65"></div>
+                      <div class="mock-chips">
+                        <span class="mock-chip">Brightness: Left edge</span>
+                        <span class="mock-chip">Volume: Right edge</span>
+                        <span class="mock-chip">Apps: Bottom strip</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Solid Floating HUD Pill (Brightness / Volume / Timeline / Anchor) -->
+                <div id="floating-hud" class="floating-hud" aria-hidden="true">
+                  <div id="hud-icon-wrap" class="hud-icon-wrap"></div>
+                  <div class="hud-mid">
+                    <div id="hud-title" class="hud-title">Brightness</div>
+                    <div id="hud-track" class="hud-track">
+                      <div id="hud-fill" class="hud-fill"></div>
+                    </div>
+                  </div>
+                  <div id="hud-value" class="hud-value tabular">78%</div>
+                </div>
+
+                <!-- Solid Floating Bottom App Glider Pill -->
+                <div id="floating-glider" class="floating-glider" aria-hidden="true">
+                  <div id="glider-badge" class="glider-badge">Browser</div>
+                  <div id="glider-items" class="glider-items"></div>
+                </div>
+
+                <!-- Simulated OS Cursor + Warp Ripple -->
+                <div id="cursor-ripple" class="cursor-ripple" aria-hidden="true"></div>
+                <div id="mock-cursor" class="mock-cursor" aria-hidden="true">
+                  <svg width="18" height="22" viewBox="0 0 18 22" fill="none">
+                    <path d="M2 1.5L16 12.2L9.4 13.1L12.6 19.6L9.7 21L6.6 14.3L2 18.2V1.5Z" fill="#FFFFFF" stroke="#14141C" stroke-width="1.4" stroke-linejoin="round" />
+                  </svg>
+                </div>
+              </div>
+            </div>
+
+            <!-- Compact Gesture Cheat-Sheet -->
+            <div class="hint-list" aria-label="Gesture hints">
+              <div class="hint-row">
+                <span class="legend-dot dot-teal" aria-hidden="true"></span>
+                <span><strong>Left rail:</strong> drag up/down for Brightness</span>
+              </div>
+              <div class="hint-row">
+                <span class="legend-dot dot-blue" aria-hidden="true"></span>
+                <span><strong>Right rail:</strong> drag up/down for Volume</span>
+              </div>
+              <div class="hint-row">
+                <span class="legend-dot dot-plum" aria-hidden="true"></span>
+                <span><strong>Top rail:</strong> drag left/right to scrub Timeline</span>
+              </div>
+              <div class="hint-row">
+                <span class="legend-dot dot-bronze" aria-hidden="true"></span>
+                <span><strong>Bottom strip:</strong> drag sideways for App Glider (pull up to cancel)</span>
+              </div>
+              <div class="hint-row">
+                <span class="legend-dot dot-primary" aria-hidden="true"></span>
+                <span><strong>Outer corners:</strong> wait 450 ms, touch to warp &amp; glide</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4-Pillar Borderless Tonal Bento Feature Grid -->
+      <section id="features" class="section container" aria-labelledby="features-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="features-heading">Designed for Muscle Memory</h2>
+            <p class="section-sub">
+              Four focused systems built on solid tonal surfaces, physical millimeter bounds, and
+              zero background bloat.
+            </p>
+          </div>
+        </div>
+
+        <div class="bento-grid">
+          <article class="feature-card tone-teal g2-surface" data-g2-radius="26">
+            <div class="feature-icon icon-teal" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="4" y1="21" x2="4" y2="14" />
+                <line x1="4" y1="10" x2="4" y2="3" />
+                <line x1="12" y1="21" x2="12" y2="12" />
+                <line x1="12" y1="8" x2="12" y2="3" />
+                <line x1="20" y1="21" x2="20" y2="16" />
+                <line x1="20" y1="12" x2="20" y2="3" />
+                <line x1="1" y1="14" x2="7" y2="14" />
+                <line x1="9" y1="8" x2="15" y2="8" />
+                <line x1="17" y1="16" x2="23" y2="16" />
+              </svg>
+            </div>
+            <h3>Edge Slide Bars</h3>
+            <p>
+              Slide along the left, right, or top glass perimeter to adjust brightness, system
+              volume, and media playback. A strict directional ratio disarms inward swipes
+              instantly so normal pointing never misfires.
+            </p>
+            <div class="feature-meta tabular">11 mm side · 10 mm top · 1.35× gate</div>
+          </article>
+
+          <article class="feature-card tone-blue g2-surface" data-g2-radius="26">
+            <div class="feature-icon icon-blue" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <line x1="12" y1="3" x2="12" y2="7" />
+                <line x1="12" y1="17" x2="12" y2="21" />
+                <line x1="3" y1="12" x2="7" y2="12" />
+                <line x1="17" y1="12" x2="21" y2="12" />
+                <circle cx="12" cy="12" r="2" />
+              </svg>
+            </div>
+            <h3>Anchor -&gt; Glide Cursor</h3>
+            <p>
+              Stop rowing across giant monitors. Touching an outer corner teleports the cursor to
+              the matching region and re-associates relative tracking immediately for seamless
+              one-stroke aiming.
+            </p>
+            <div class="feature-meta tabular">55% neutral center · 450 ms cooldown</div>
+          </article>
+
+          <article class="feature-card tone-bronze g2-surface" data-g2-radius="26">
+            <div class="feature-icon icon-bronze" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="6" width="20" height="12" rx="4" />
+                <rect x="6" y="10" width="3" height="4" rx="1" />
+                <rect x="10.5" y="10" width="3" height="4" rx="1" />
+                <rect x="15" y="10" width="3" height="4" rx="1" />
+              </svg>
+            </div>
+            <h3>Bottom App Glider</h3>
+            <p>
+              Glide sideways along the centered bottom edge to summon a solid floating switcher
+              populated with cached native OS icons. Release to focus an app, or pull upward to
+              dismiss without switching.
+            </p>
+            <div class="feature-meta tabular">12 mm strip · 16 mm palm guards</div>
+          </article>
+
+          <article class="feature-card tone-plum g2-surface" data-g2-radius="26">
+            <div class="feature-icon icon-plum" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+              </svg>
+            </div>
+            <h3>Rust + Tauri v2 Core</h3>
+            <p>
+              Pure Rust state machines ingest raw 125 Hz multitouch frames through a bounded
+              drop-oldest channel with zero GC pauses, native OS audio and display calls, and
+              under 25 MB of typical memory usage.
+            </p>
+            <div class="feature-meta tabular">Zero shell spawns · 120 fps canvas</div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Multiplatform Architecture & Safety Guarantees -->
+      <section id="architecture" class="section container" aria-labelledby="arch-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="arch-heading">70 / 30 Multiplatform Architecture</h2>
+            <p class="section-sub">
+              One deterministic Rust engine powers both macOS and Windows 11 through thin,
+              non-blocking platform adapters.
+            </p>
+          </div>
+        </div>
+
+        <div class="arch-layout">
+          <!-- Clean Theme-Aware Inline SVG Diagram -->
+          <div class="arch-card g2-surface" data-g2-radius="28">
+            <svg
+              class="arch-svg"
+              viewBox="0 0 640 330"
+              fill="none"
+              role="img"
+              aria-labelledby="inline-arch-title"
+            >
+              <title id="inline-arch-title">Glide Cargo workspace architecture</title>
+
+              <!-- Tier 1: crates/engine -->
+              <rect x="24" y="20" width="592" height="86" rx="18" class="svg-tier-engine" />
+              <rect x="42" y="36" width="106" height="22" rx="11" class="svg-badge-engine" />
+              <text x="95" y="51" text-anchor="middle" class="svg-badge-text">crates/engine</text>
+              <text x="160" y="52" class="svg-heading-text">Shared OS-Agnostic Rust Core</text>
+              <text x="598" y="51" text-anchor="end" class="svg-accent-text tabular">26 tests</text>
+              <text x="42" y="82" class="svg-body-text">zones.rs · rails.rs · anchor.rs · glider.rs · backend.rs · FrameSink (drop-oldest)</text>
+
+              <!-- Down arrows -->
+              <line x1="172" y1="106" x2="172" y2="132" class="svg-line-engine" stroke-width="1.8" />
+              <polygon points="172,138 167,129 177,129" class="svg-arrow-engine" />
+              <line x1="468" y1="106" x2="468" y2="132" class="svg-line-engine" stroke-width="1.8" />
+              <polygon points="468,138 463,129 473,129" class="svg-arrow-engine" />
+
+              <!-- Tier 2: macOS + Windows -->
+              <rect x="24" y="138" width="286" height="86" rx="16" class="svg-tier-mac" />
+              <text x="42" y="164" class="svg-heading-sm">crates/platform-mac</text>
+              <text x="292" y="164" text-anchor="end" class="svg-muted-text">macOS 12+</text>
+              <text x="42" y="186" class="svg-body-sm">MultitouchSupport · CGEventTap</text>
+              <text x="42" y="205" class="svg-body-sm">CoreAudio · DisplayServices · NSWorkspace</text>
+
+              <rect x="330" y="138" width="286" height="86" rx="16" class="svg-tier-win" />
+              <text x="348" y="164" class="svg-heading-sm">crates/platform-win</text>
+              <text x="598" y="164" text-anchor="end" class="svg-muted-text">Windows 11</text>
+              <text x="348" y="186" class="svg-body-sm">HID Raw Input (0x0D/0x05) · WH_MOUSE_LL</text>
+              <text x="348" y="205" class="svg-body-sm">IAudioEndpointVolume · EnumWindows</text>
+
+              <!-- Down arrows -->
+              <line x1="172" y1="224" x2="172" y2="246" class="svg-line-muted" stroke-width="1.6" />
+              <polygon points="172,252 167,243 177,243" class="svg-arrow-muted" />
+              <line x1="468" y1="224" x2="468" y2="246" class="svg-line-muted" stroke-width="1.6" />
+              <polygon points="468,252 463,243 473,243" class="svg-arrow-muted" />
+
+              <!-- Tier 3: Tauri + React -->
+              <rect x="24" y="252" width="286" height="58" rx="14" class="svg-tier-shell" />
+              <text x="42" y="276" class="svg-heading-sm">src-tauri · Coordinator</text>
+              <text x="42" y="295" class="svg-body-sm">Priority lock · Windows: main, hud, glider</text>
+
+              <rect x="330" y="252" width="286" height="58" rx="14" class="svg-tier-ui" />
+              <text x="348" y="276" class="svg-heading-sm">src/ · React + TypeScript</text>
+              <text x="348" y="295" class="svg-body-sm">G2 squircles · 5 themes · WebAudio ticks</text>
+
+              <line x1="310" y1="281" x2="325" y2="281" class="svg-line-engine" stroke-width="1.6" />
+              <polygon points="330,281 322,276.5 322,285.5" class="svg-arrow-engine" />
+            </svg>
+          </div>
+
+          <!-- Interactive Accordions (Flipping Chevron + Ease-Out Resize) -->
+          <div class="accordion-stack" aria-label="Deep dive technical details">
+            <details class="acc-item g2-surface" data-g2-radius="20" open>
+              <summary class="acc-summary">
+                <svg class="acc-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+                <span>macOS raw multitouch and 0 ms warp handoff</span>
+              </summary>
+              <div class="acc-body">
+                <p>
+                  <code>MultitouchSupport.framework</code> is loaded dynamically at runtime via
+                  <code>dlopen</code> and <code>dlsym</code>, avoiding static private-framework
+                  stubs. Y-coordinates are converted from bottom-left to top-left origin, and real
+                  sensor dimensions (<code>157.8 × 97.6 mm</code> on a 16-inch MacBook Pro) drive
+                  all zone math.
+                </p>
+                <p>
+                  Right after <code>CGWarpMouseCursorPosition</code>, Glide immediately calls
+                  <code>CGAssociateMouseAndMouseCursorPosition(1)</code> to clear macOS's default
+                  250 ms post-warp input suppression window so relative gliding begins on the very
+                  next 8 ms frame.
+                </p>
+              </div>
+            </details>
+
+            <details class="acc-item g2-surface" data-g2-radius="20">
+              <summary class="acc-summary">
+                <svg class="acc-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+                <span>Windows 11 Precision Touchpad Raw Input</span>
+              </summary>
+              <div class="acc-body">
+                <p>
+                  A dedicated OS thread hosts an invisible <code>HWND_MESSAGE</code> window
+                  registered with <code>RIDEV_INPUTSINK</code> for HID usage page
+                  <code>0x0D / 0x05</code>. Parsed HID descriptors convert SI centimeters or inches
+                  and signed exponent nibbles directly to millimeters, assembling hybrid
+                  multi-packet frames seamlessly.
+                </p>
+              </div>
+            </details>
+
+            <details class="acc-item g2-surface" data-g2-radius="20">
+              <summary class="acc-summary">
+                <svg class="acc-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+                <span>Anti-misfire safety guarantees</span>
+              </summary>
+              <div class="acc-body">
+                <p>
+                  Every control enforces single-finger confidence filtering (ignoring wide palm
+                  contacts), instant 2nd-finger cancellation so native scrolling and pinching never
+                  break, a <code>55%</code> neutral relative center, <code>450 ms</code> lift
+                  cooldown, <code>35 ms</code> anchor confirm delay, <code>150 ms</code> staggered
+                  2-finger warp undo, mouse-button-down drag suppression, and silence watchdogs that
+                  automatically release any cursor freeze.
+                </p>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- Quick Start & Build From Source -->
+      <section id="build" class="section container" aria-labelledby="build-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="build-heading">Build From Source</h2>
+            <p class="section-sub">
+              Clone, run the deterministic Rust tests, and launch the native Tauri v2 desktop app.
+            </p>
+          </div>
+        </div>
+
+        <div class="build-card g2-surface" data-g2-radius="28">
+          <div class="tablist" role="tablist" aria-label="Target operating system">
+            <button
+              type="button"
+              id="tab-macos"
+              class="os-tab"
+              role="tab"
+              aria-selected="true"
+              tabindex="0"
+              data-panel="panel-macos"
+            >
+              macOS (12+)
+            </button>
+            <button
+              type="button"
+              id="tab-windows"
+              class="os-tab"
+              role="tab"
+              aria-selected="false"
+              tabindex="-1"
+              data-panel="panel-windows"
+            >
+              Windows 11
+            </button>
+          </div>
+
+          <div id="panel-macos" role="tabpanel" aria-labelledby="tab-macos" tabindex="0">
+            <div class="panel-inner">
+              <p class="prereq-text">
+                Prerequisites: Rust stable (<code>rustup.rs</code>), Node.js 22+, and Xcode Command
+                Line Tools (<code>xcode-select --install</code>).
+              </p>
+              <div class="code-box">
+                <button type="button" class="copy-btn" data-copy-target="cmd-macos">Copy</button>
+                <pre><code id="cmd-macos">git clone https://github.com/shreyansh-deb/glide.git
+cd glide
+npm install
+cargo test --workspace
+npm run tauri dev</code></pre>
+              </div>
+              <div class="note-banner">
+                <strong>Accessibility note:</strong> Grant Accessibility permission once under
+                <em>System Settings -&gt; Privacy &amp; Security -&gt; Accessibility</em> so Glide can
+                freeze cursor drift during rail/glider drags, warp anchor touches, and send media
+                seek arrow keys. Live telemetry, volume, and brightness run immediately even before
+                granting permission.
+              </div>
+            </div>
+          </div>
+
+          <div id="panel-windows" role="tabpanel" aria-labelledby="tab-windows" hidden>
+            <div class="panel-inner">
+              <p class="prereq-text">
+                Prerequisites: Rust stable (<code>rustup.rs</code>), Node.js 22+, Visual Studio C++
+                Build Tools, and Microsoft Edge WebView2 Runtime.
+              </p>
+              <div class="code-box">
+                <button type="button" class="copy-btn" data-copy-target="cmd-windows">Copy</button>
+                <pre><code id="cmd-windows">git clone https://github.com/shreyansh-deb/glide.git
+cd glide
+npm install
+cargo test --workspace
+npm run tauri dev</code></pre>
+              </div>
+              <div class="note-banner">
+                <strong>Precision Touchpad hardware:</strong> Glide uses Raw Input
+                <code>RIDEV_INPUTSINK</code> for digitizer usage <code>0x0D / 0x05</code>, so
+                telemetry and edge rails stay live even when the Glide window is unfocused.
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="site-footer container">
+      <div class="footer-pill g2-surface" data-g2-radius="24">
+        <div class="footer-brand">
+          <img src="./favicon.svg" width="28" height="28" alt="" />
+          <div>
+            <div class="footer-title">Glide</div>
+            <div class="footer-sub tabular">v0.1.0 · Phases 1–4 complete · Phase 5 planned</div>
+          </div>
+        </div>
+
+        <div class="footer-links">
+          <a href="https://github.com/shreyansh-deb/glide" target="_blank" rel="noopener noreferrer">Repository</a>
+          <a href="https://github.com/shreyansh-deb/glide/issues" target="_blank" rel="noopener noreferrer">Issues</a>
+          <a href="https://github.com/shreyansh-deb/glide/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+        </div>
+      </div>
+    </footer>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>

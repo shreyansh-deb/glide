@@ -1,0 +1,11 @@
+[package]
+name = "glide-platform-win"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+glide-engine.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows.workspace = true

@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="540" viewBox="0 0 880 540" fill="none" role="img" aria-labelledby="zone-title zone-desc">
+  <title id="zone-title">Glide Trackpad Spatial Zone Map</title>
+  <desc id="zone-desc">Millimeter-accurate layout of a 157.8 by 97.6 mm MacBook Pro trackpad showing Left Brightness Rail (11 mm), Right Volume Rail (11 mm), Top Timeline Rail (10 mm), Bottom App Glider (12 mm centered with 16 mm palm guards), four outer corner anchor quadrants, and a 55% neutral relative center.</desc>
+
+  <!-- Outer solid container for balanced contrast on both light and dark GitHub themes -->
+  <rect x="0" y="0" width="880" height="540" rx="28" fill="#0F0F16" />
+  <rect x="0.75" y="0.75" width="878.5" height="538.5" rx="27.25" stroke="rgba(255,255,255,0.10)" stroke-width="1.5" />
+
+  <!-- Header -->
+  <g font-family="Plus Jakarta Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">
+    <text x="48" y="48" fill="#F4F5FC" font-size="19" font-weight="700" letter-spacing="-0.3">Physical Zone Map (157.8 × 97.6 mm)</text>
+    <text x="48" y="70" fill="#8C91B3" font-size="13" font-weight="500">All boundaries are stored in millimeters so layouts scale consistently across trackpad sizes.</text>
+    <rect x="692" y="31" width="140" height="30" rx="15" fill="#1E1E2B" />
+    <circle cx="711" cy="46" r="4" fill="#C6FF66" />
+    <text x="723" y="50" fill="#D9DCF2" font-size="12" font-weight="600">125 Hz raw input</text>
+  </g>
+
+  <!-- Trackpad glass coordinate space: 726 x 404 (scale = 4.6 px/mm? No: 157.8*4.4 = 694.3, 97.6*4.0 = 390.4 -> uniform 4.1 px/mm: 647 x 400!) -->
+  <!-- Pad origin: x=116.5, y=96, width=647 (157.8 mm * 4.1), height=400 (97.6 mm * 4.1) -->
+  <!-- Exact zone pixels @ 4.1 px/mm:
+       left_rail = 11 mm = 45.1 px
+       right_rail = 11 mm = 45.1 px
+       top_rail = 10 mm = 41.0 px
+       bottom_safe = 12 mm = 49.2 px
+       corner_guard = 16 mm = 65.6 px (from pad left/right edges)
+       interior x: 161.6 .. 718.4 (w = 556.8 px)
+       interior y: 137.0 .. 446.8 (h = 309.8 px)
+       neutral 55%: w = 306.2 px, h = 170.4 px -> x = 286.9 .. 593.1, y = 206.7 .. 377.1
+       center line x = 440.0, y = 291.9
+  -->
+  <defs>
+    <clipPath id="pad-clip">
+      <rect x="116" y="96" width="648" height="400" rx="28" />
+    </clipPath>
+  </defs>
+
+  <!-- Pad backdrop -->
+  <rect x="116" y="96" width="648" height="400" rx="28" fill="#171722" />
+
+  <g clip-path="url(#pad-clip)">
+    <!-- 4 Outer Corner Anchor Quadrants (fill interior first, then center on top) -->
+    <rect x="161" y="137" width="279" height="155" fill="#1D203C" />
+    <rect x="440" y="137" width="279" height="155" fill="#1D203C" />
+    <rect x="161" y="292" width="279" height="155" fill="#1D203C" />
+    <rect x="440" y="292" width="279" height="155" fill="#1D203C" />
+
+    <!-- Subtle quadrant dividers -->
+    <line x1="440" y1="137" x2="440" y2="447" stroke="rgba(180,184,255,0.20)" stroke-width="1" stroke-dasharray="4 5" />
+    <line x1="161" y1="292" x2="719" y2="292" stroke="rgba(180,184,255,0.20)" stroke-width="1" stroke-dasharray="4 5" />
+
+    <!-- Top Rail (Timeline, 10 mm) -->
+    <rect x="116" y="96" width="648" height="41" fill="#351C4D" />
+    <line x1="116" y1="137" x2="764" y2="137" stroke="#A855F7" stroke-width="1.5" stroke-opacity="0.7" />
+
+    <!-- Left Rail (Brightness, 11 mm) -->
+    <rect x="116" y="137" width="45" height="359" fill="#13383B" />
+    <line x1="161" y1="137" x2="161" y2="496" stroke="#20B9AE" stroke-width="1.5" stroke-opacity="0.7" />
+
+    <!-- Right Rail (Volume, 11 mm) -->
+    <rect x="719" y="137" width="45" height="359" fill="#162A59" />
+    <line x1="719" y1="137" x2="719" y2="496" stroke="#4A80FF" stroke-width="1.5" stroke-opacity="0.7" />
+
+    <!-- Bottom Strip: Corner Guards (16 mm) + Centered App Glider (12 mm height) -->
+    <rect x="161" y="447" width="21" height="49" fill="#20202C" />
+    <rect x="698" y="447" width="21" height="49" fill="#20202C" />
+    <rect x="182" y="447" width="516" height="49" fill="#463113" />
+    <line x1="161" y1="447" x2="719" y2="447" stroke="#D49A3A" stroke-width="1.5" stroke-opacity="0.7" />
+    <line x1="182" y1="447" x2="182" y2="496" stroke="rgba(212,154,58,0.55)" stroke-width="1" stroke-dasharray="3 3" />
+    <line x1="698" y1="447" x2="698" y2="496" stroke="rgba(212,154,58,0.55)" stroke-width="1" stroke-dasharray="3 3" />
+
+    <!-- Corner brackets for Anchor quadrants -->
+    <path d="M 176 168 L 176 152 L 192 152" stroke="#B4B8FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 704 168 L 704 152 L 688 152" stroke="#B4B8FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 176 416 L 176 432 L 192 432" stroke="#B4B8FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M 704 416 L 704 432 L 688 432" stroke="#B4B8FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+
+    <!-- 55% Neutral Relative Center -->
+    <rect x="287" y="207" width="306" height="170" rx="18" fill="#171722" stroke="#B4B8FF" stroke-width="1.5" stroke-dasharray="6 5" stroke-opacity="0.55" />
+  </g>
+
+  <!-- Pad outer rim -->
+  <rect x="116.75" y="96.75" width="646.5" height="398.5" rx="27.25" stroke="rgba(255,255,255,0.22)" stroke-width="1.5" />
+
+  <!-- Labels -->
+  <g font-family="Plus Jakarta Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" text-anchor="middle">
+    <!-- Top Rail label -->
+    <text x="440" y="118" fill="#E9D5FF" font-size="13" font-weight="700">Timeline Scrubber Rail</text>
+    <text x="440" y="131" fill="#C49AF0" font-size="10.5" font-weight="600">10 mm · Horizontal drag · ±6.5 mm / seek step</text>
+
+    <!-- Left Rail vertical label -->
+    <g transform="translate(138.5, 312) rotate(-90)">
+      <text x="0" y="-3" fill="#B2F5EE" font-size="13" font-weight="700">Brightness Rail</text>
+      <text x="0" y="12" fill="#5AD4C9" font-size="10.5" font-weight="600">11 mm · 1.35× vertical gate</text>
+    </g>
+
+    <!-- Right Rail vertical label -->
+    <g transform="translate(741.5, 312) rotate(90)">
+      <text x="0" y="-3" fill="#C7DBFF" font-size="13" font-weight="700">Volume Rail</text>
+      <text x="0" y="12" fill="#7DA4FF" font-size="10.5" font-weight="600">11 mm · 1.35× vertical gate</text>
+    </g>
+
+    <!-- Bottom App Glider label -->
+    <text x="440" y="470" fill="#FDE0A6" font-size="13" font-weight="700">Bottom App Glider</text>
+    <text x="440" y="486" fill="#E0B15A" font-size="10.5" font-weight="600">12 mm height · 16 mm palm corner guards · Pull up ≥ 22 mm to cancel</text>
+
+    <!-- Anchor quadrant labels -->
+    <text x="234" y="176" fill="#B4B8FF" font-size="12" font-weight="600">Anchor Top-Left</text>
+    <text x="642" y="176" fill="#B4B8FF" font-size="12" font-weight="600">Anchor Top-Right</text>
+    <text x="242" y="418" fill="#B4B8FF" font-size="12" font-weight="600">Anchor Bottom-Left</text>
+    <text x="636" y="418" fill="#B4B8FF" font-size="12" font-weight="600">Anchor Bottom-Right</text>
+
+    <!-- Neutral Center label -->
+    <text x="440" y="280" fill="#F4F5FC" font-size="16" font-weight="700">55% Neutral Relative Center</text>
+    <text x="440" y="302" fill="#A0A5C8" font-size="12.5" font-weight="500">Pure native OS relative tracking — never warps</text>
+    <text x="440" y="324" fill="#7B80A3" font-size="11.5" font-weight="600">450 ms lift cooldown · 35 ms confirm · 150 ms 2-finger undo</text>
+  </g>
+
+  <!-- Dimension lines outside pad -->
+  <g font-family="Plus Jakarta Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11.5" font-weight="600" fill="#8C91B3">
+    <!-- Left width ticks -->
+    <line x1="116" y1="514" x2="182" y2="514" stroke="#5A5F7D" stroke-width="1" />
+    <circle cx="116" cy="514" r="2.2" fill="#767B99" />
+    <circle cx="182" cy="514" r="2.2" fill="#D49A3A" />
+    <text x="149" y="529" text-anchor="middle" fill="#B0B5D4">16 mm</text>
+
+    <line x1="698" y1="514" x2="764" y2="514" stroke="#5A5F7D" stroke-width="1" />
+    <circle cx="698" cy="514" r="2.2" fill="#D49A3A" />
+    <circle cx="764" cy="514" r="2.2" fill="#767B99" />
+    <text x="731" y="529" text-anchor="middle" fill="#B0B5D4">16 mm</text>
+
+    <line x1="196" y1="514" x2="684" y2="514" stroke="#3D415A" stroke-width="1" />
+    <text x="440" y="529" text-anchor="middle" fill="#A8ADCB">Total width: 157.8 mm (MacBook Pro 16-inch physical extents)</text>
+
+    <!-- Vertical height dimension -->
+    <line x1="92" y1="96" x2="92" y2="496" stroke="#3D415A" stroke-width="1" />
+    <circle cx="92" cy="96" r="2.2" fill="#767B99" />
+    <circle cx="92" cy="496" r="2.2" fill="#767B99" />
+    <text x="80" y="296" text-anchor="middle" transform="rotate(-90 80 296)" fill="#A8ADCB">97.6 mm height</text>
+
+    <!-- Palm safe callout on right edge -->
+    <text x="780" y="470" fill="#8C91B3" font-size="11">Palm</text>
+    <text x="780" y="484" fill="#8C91B3" font-size="11">safe</text>
+    <line x1="764" y1="471" x2="775" y2="471" stroke="#5A5F7D" stroke-width="1" />
+  </g>
+</svg>

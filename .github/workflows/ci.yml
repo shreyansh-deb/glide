@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  frontend:
+    name: Frontend Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build desktop frontend
+        run: npm run build
+
+      - name: Check showcase site syntax
+        run: node --check site/app.js
+
+  rust-engine:
+    name: Rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Prepare frontendDist placeholder for tauri-build
+        shell: bash
+        run: |
+          mkdir -p dist
+          printf '<!doctype html><title>Glide</title>\n' > dist/index.html
+
+      - name: Run core engine tests
+        run: cargo test -p glide-engine
+
+      - name: Run platform unit tests (macOS)
+        if: runner.os == 'macOS'
+        run: cargo test -p glide-platform-mac
+
+      - name: Run platform unit tests (Windows)
+        if: runner.os == 'Windows'
+        run: cargo test -p glide-platform-win
+
+      - name: Check entire Cargo workspace
+        run: cargo check --workspace

@@ -1,0 +1,248 @@
+import { useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { FastForward, Rewind, Sun, Volume2, VolumeX } from "lucide-react";
+import { G2Surface } from "../ui/G2Surface";
+import {
+  ANCHOR_SHORT_LABELS,
+  type AnchorEventPayload,
+  type HudState,
+  type ResolvedThemeId,
+  type ThemeId,
+} from "../types";
+
+const HUD_UPDATE_EVENT = "glide://hud-update";
+const ANCHOR_EVENT = "glide://anchor-event";
+const THEME_CHANGED_EVENT = "glide://theme-changed";
+const RAIL_HOLD_MS = 650;
+const ANCHOR_HOLD_MS = 500;
+
+interface AppearancePayload {
+  theme: ThemeId;
+}
+
+const INITIAL_HUD: HudState = {
+  visible: false,
+  rail: "Volume",
+  valueNorm: 0.5,
+  label: "Volume",
+  steps: 0,
+  detentSeq: 0,
+};
+
+function resolveTheme(theme: ThemeId): ResolvedThemeId {
+  if (theme !== "system") return theme;
+  if (typeof window !== "undefined" && window.matchMedia) {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  return "dark";
+}
+
+export function HudPill() {
+  const [hud, setHud] = useState<HudState>(INITIAL_HUD);
+  const [anchorEv, setAnchorEv] = useState<AnchorEventPayload | null>(null);
+  const [mode, setMode] = useState<"rail" | "anchor">("rail");
+  const [shown, setShown] = useState(false);
+  const hideTimerRef = useRef<number | null>(null);
+  const railVisibleRef = useRef(false);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.window = "hud";
+    if (!root.dataset.theme) root.dataset.theme = "oled";
+
+    const clearTimer = () => {
+      if (hideTimerRef.current !== null) {
+        window.clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
+    };
+
+    const unlisteners: Array<() => void> = [];
+    let cancelled = false;
+
+    void listen<AppearancePayload>(THEME_CHANGED_EVENT, (event) => {
+      const resolved = resolveTheme(event.payload.theme);
+      root.dataset.theme = resolved;
+      root.style.colorScheme = resolved === "light" ? "light" : "dark";
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unlisteners.push(fn);
+    });
+
+    void listen<HudState>(HUD_UPDATE_EVENT, (event) => {
+      const next = event.payload;
+      clearTimer();
+
+      if (next.visible) {
+        railVisibleRef.current = true;
+        setMode("rail");
+        setHud(next);
+        setShown(true);
+      } else {
+        railVisibleRef.current = false;
+        setHud((prev) => ({ ...prev, ...next, visible: false }));
+        hideTimerRef.current = window.setTimeout(() => {
+          setShown(false);
+          hideTimerRef.current = null;
+        }, RAIL_HOLD_MS);
+      }
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unlisteners.push(fn);
+    });
+
+    void listen<AnchorEventPayload>(ANCHOR_EVENT, (event) => {
+      if (railVisibleRef.current) return;
+      clearTimer();
+      setAnchorEv(event.payload);
+      setMode("anchor");
+      setShown(true);
+      hideTimerRef.current = window.setTimeout(() => {
+        setShown(false);
+        hideTimerRef.current = null;
+      }, ANCHOR_HOLD_MS);
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unlisteners.push(fn);
+    });
+
+    return () => {
+      cancelled = true;
+      clearTimer();
+      for (const fn of unlisteners) fn();
+    };
+  }, []);
+
+  if (mode === "anchor" && anchorEv) {
+    const dotX = 4 + Math.min(Math.max(anchorEv.screenXNorm, 0), 1) * 24;
+    const dotY = 4 + Math.min(Math.max(anchorEv.screenYNorm, 0), 1) * 12;
+    const label = anchorEv.undone
+      ? "Warp undone"
+      : (ANCHOR_SHORT_LABELS[anchorEv.zone] ?? "Anchor");
+
+    return (
+      <div className="hud-root">
+        <div className={`hud-motion-wrap hud-anchor-size ${shown ? "is-shown" : ""}`}>
+          <G2Surface radius={30} smoothing={0.6} className="hud-pill-surface hud-anchor-surface">
+            <svg
+              width="32"
+              height="20"
+              viewBox="0 0 32 20"
+              className="hud-minimap"
+              aria-hidden="true"
+            >
+              <rect
+                x="1"
+                y="1"
+                width="30"
+                height="18"
+                rx="4"
+                fill="var(--bg-pill)"
+                stroke="var(--rim-hairline)"
+                strokeWidth="1.2"
+              />
+              <circle
+                cx={dotX}
+                cy={dotY}
+                r="3.2"
+                fill={anchorEv.undone ? "var(--semantic-coral)" : "var(--primary)"}
+              />
+            </svg>
+
+            <span
+              className={`hud-label ${anchorEv.undone ? "is-undone" : ""}`}
+            >
+              {label}
+            </span>
+
+            <span className={`hud-glide-chip ${anchorEv.undone ? "is-undone" : ""}`}>
+              {anchorEv.undone ? "Undo" : "Glide"}
+            </span>
+          </G2Surface>
+        </div>
+      </div>
+    );
+  }
+
+  const pct = Math.round(Math.min(Math.max(hud.valueNorm, 0), 1) * 100);
+  const isMuted = hud.rail === "Volume" && pct === 0;
+  const scrubSeconds = hud.steps * 5;
+
+  const readout =
+    hud.rail === "Timeline"
+      ? scrubSeconds > 0
+        ? `+${scrubSeconds}s`
+        : `${scrubSeconds}s`
+      : isMuted
+        ? "Muted"
+        : `${pct}%`;
+
+  const badgeClass =
+    hud.rail === "Brightness"
+      ? "hud-badge-teal"
+      : hud.rail === "Volume"
+        ? "hud-badge-blue"
+        : "hud-badge-plum";
+
+  const fillClass =
+    hud.rail === "Brightness"
+      ? "hud-fill-teal"
+      : hud.rail === "Volume"
+        ? "hud-fill-blue"
+        : "hud-fill-plum";
+
+  const scrubNorm = Math.min(Math.abs(hud.steps) / 8, 1);
+  const scrubDir = hud.steps >= 0 ? 1 : -1;
+
+  return (
+    <div className="hud-root">
+      <div className={`hud-motion-wrap ${shown ? "is-shown" : ""}`}>
+        <G2Surface radius={36} smoothing={0.6} className="hud-pill-surface">
+          <div className={`hud-icon-badge ${badgeClass}`}>
+            {hud.rail === "Brightness" && <Sun size={18} strokeWidth={2.2} aria-hidden="true" />}
+            {hud.rail === "Volume" &&
+              (isMuted ? (
+                <VolumeX size={18} strokeWidth={2.2} aria-hidden="true" />
+              ) : (
+                <Volume2 size={18} strokeWidth={2.2} aria-hidden="true" />
+              ))}
+            {hud.rail === "Timeline" &&
+              (hud.steps < 0 ? (
+                <Rewind size={18} strokeWidth={2.2} aria-hidden="true" />
+              ) : (
+                <FastForward size={18} strokeWidth={2.2} aria-hidden="true" />
+              ))}
+          </div>
+
+          <div className="hud-middle">
+            <span className="hud-label">{hud.label}</span>
+            <div className="hud-track" aria-hidden="true">
+              {hud.rail === "Timeline" ? (
+                <>
+                  <span className="hud-track-center-tick" />
+                  <span
+                    className={`hud-track-scrub ${fillClass}`}
+                    style={{
+                      transformOrigin: scrubDir > 0 ? "left center" : "right center",
+                      left: scrubDir > 0 ? "50%" : undefined,
+                      right: scrubDir < 0 ? "50%" : undefined,
+                      width: "50%",
+                      transform: `scaleX(${Math.max(0.06, scrubNorm)})`,
+                    }}
+                  />
+                </>
+              ) : (
+                <span
+                  className={`hud-track-fill ${fillClass}`}
+                  style={{ transform: `scaleX(${Math.min(Math.max(hud.valueNorm, 0), 1)})` }}
+                />
+              )}
+            </div>
+          </div>
+
+          <div className="hud-readout tabular">{readout}</div>
+        </G2Surface>
+      </div>
+    </div>
+  );
+}

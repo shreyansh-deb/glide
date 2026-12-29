@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+target/
+src-tauri/target/
+
+# Tauri & IDE
+.DS_Store
+*.log
+.env*
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.tsbuildinfo
