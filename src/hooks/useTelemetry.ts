@@ -5,14 +5,18 @@ import { tactileAudio } from "../audio/sfx";
 import {
   DEFAULT_ANCHOR_CONFIG,
   DEFAULT_DIMENSIONS_MM,
+  DEFAULT_EXCLUSION_CONFIG,
   DEFAULT_GLIDER_CONFIG,
   DEFAULT_RAIL_CONFIG,
   DEFAULT_ZONE_CONFIG,
+  type ActiveRuntimeStatus,
   type AnchorConfig,
   type AnchorEventPayload,
   type AppEntry,
   type AudioProfile,
   type DeviceInfo,
+  type ExclusionConfig,
+  type GlideSettings,
   type GliderConfig,
   type GliderTelemetry,
   type PadDimensionsMm,
@@ -32,6 +36,7 @@ const RAIL_TELEMETRY_EVENT = "glide://rail-telemetry";
 const GLIDER_TELEMETRY_EVENT = "glide://glider-telemetry";
 const DETENT_TICK_EVENT = "glide://detent-tick";
 const ANCHOR_EVENT = "glide://anchor-event";
+const RUNTIME_STATUS_EVENT = "glide://runtime-status";
 const MAX_TRAIL_POINTS = 28;
 const UI_SNAPSHOT_MIN_MS = 55;
 
@@ -81,6 +86,22 @@ function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+function parseAudioProfile(raw: string): AudioProfile {
+  const lower = raw.trim().toLowerCase();
+  if (lower === "off") return "OFF";
+  if (lower === "wood") return "WOOD";
+  if (lower === "glass") return "GLASS";
+  return "DROPLET";
+}
+
+function parseThemeId(raw: string): ThemeId {
+  const lower = raw.trim().toLowerCase();
+  if (lower === "dark" || lower === "dusk" || lower === "light" || lower === "system") {
+    return lower;
+  }
+  return "oled";
+}
+
 const EMPTY_FRAME: TouchFrame = {
   timestamp_ms: 0,
   scan_time: 0,
@@ -102,6 +123,18 @@ const IDLE_GLIDER_TELEMETRY: GliderTelemetry = {
   selectedAppName: null,
 };
 
+const DEFAULT_RUNTIME_STATUS: ActiveRuntimeStatus = {
+  foreground_app: null,
+  pause_state: {
+    rails_paused: false,
+    anchor_paused: false,
+    glider_paused: false,
+    matched_reason: null,
+  },
+  master_enabled: true,
+  panic_shortcut_error: null,
+};
+
 const BROWSER_FALLBACK_DEVICE: DeviceInfo = {
   connected: false,
   device_name: "Browser Preview (No Native Backend)",
@@ -117,21 +150,31 @@ const DEFAULT_PERMISSION: PermissionStatus = {
   platform: "web-preview",
 };
 
-export function useTelemetry() {
+export function useTelemetry(onHydrateTheme: (theme: ThemeId) => void, currentTheme: ThemeId) {
   const [deviceInfo, setDeviceInfo] = useState<DeviceInfo>(BROWSER_FALLBACK_DEVICE);
   const [zoneConfig, setZoneConfig] = useState<ZoneConfig>(DEFAULT_ZONE_CONFIG);
   const [railConfig, setRailConfig] = useState<RailConfig>(DEFAULT_RAIL_CONFIG);
   const [anchorConfig, setAnchorConfig] = useState<AnchorConfig>(DEFAULT_ANCHOR_CONFIG);
   const [gliderConfig, setGliderConfig] = useState<GliderConfig>(DEFAULT_GLIDER_CONFIG);
+  const [exclusionConfig, setExclusionConfig] = useState<ExclusionConfig>(
+    DEFAULT_EXCLUSION_CONFIG
+  );
+  const [runtimeStatus, setRuntimeStatus] = useState<ActiveRuntimeStatus>(
+    DEFAULT_RUNTIME_STATUS
+  );
+  const [runningApps, setRunningApps] = useState<AppEntry[]>([]);
   const [gliderTelemetry, setGliderTelemetry] =
     useState<GliderTelemetry>(IDLE_GLIDER_TELEMETRY);
-  const [runningAppCount, setRunningAppCount] = useState(0);
   const [masterEnabled, setMasterEnabledState] = useState(true);
   const [railTelemetry, setRailTelemetry] = useState<RailTelemetry>(IDLE_RAIL_TELEMETRY);
   const [permissionStatus, setPermissionStatus] =
     useState<PermissionStatus>(DEFAULT_PERMISSION);
   const [hapticsEnabled, setHapticsEnabledState] = useState(true);
   const [audioProfile, setAudioProfileState] = useState<AudioProfile>("DROPLET");
+  const [launchAtLogin, setLaunchAtLoginState] = useState(false);
+  const [minimizeToTray, setMinimizeToTrayState] = useState(true);
+  const [panicShortcut, setPanicShortcut] = useState("CommandOrControl+Shift+Alt+G");
+  const [settingsHydrated, setSettingsHydrated] = useState(false);
   const [snapshot, setSnapshot] = useState<TelemetrySnapshot>({
     activeCount: 0,
     palmCount: 0,
@@ -141,7 +184,6 @@ export function useTelemetry() {
   });
   const [simulatorEnabled, setSimulatorEnabled] = useState(false);
 
-  // Mutable ref read directly by the canvas requestAnimationFrame loop (zero React re-renders/frame).
   const mutableRef = useRef<TelemetryMutableState>({
     frame: EMPTY_FRAME,
     lastUpdateMs: 0,
@@ -163,6 +205,53 @@ export function useTelemetry() {
   const lastCountRef = useRef(0);
   const [configError, setConfigError] = useState<string | null>(null);
   const [anchorError, setAnchorError] = useState<string | null>(null);
+
+  const prefsRef = useRef({
+    theme: currentTheme,
+    audioProfile: "DROPLET" as AudioProfile,
+    hapticsEnabled: true,
+    minimizeToTray: true,
+    launchAtLogin: false,
+  });
+
+  useEffect(() => {
+    prefsRef.current.theme = currentTheme;
+  }, [currentTheme]);
+
+  const applyHydratedSettings = useCallback(
+    (s: GlideSettings) => {
+      setZoneConfig(s.zone_config);
+      setRailConfig(s.rail_config);
+      setAnchorConfig(s.anchor_config);
+      setGliderConfig(s.glider_config);
+      setExclusionConfig(s.exclusion_config);
+      setMasterEnabledState(s.master_enabled);
+      setHapticsEnabledState(s.haptics_enabled);
+      setLaunchAtLoginState(s.launch_at_login);
+      setMinimizeToTrayState(s.minimize_to_tray_on_close);
+      setPanicShortcut(s.panic_shortcut);
+
+      const audio = parseAudioProfile(s.audio_profile);
+      setAudioProfileState(audio);
+      tactileAudio.setProfile(audio);
+
+      const theme = parseThemeId(s.theme);
+      onHydrateTheme(theme);
+
+      mutableRef.current.zoneConfig = s.zone_config;
+      mutableRef.current.anchorConfig = s.anchor_config;
+      mutableRef.current.masterEnabled = s.master_enabled;
+
+      prefsRef.current = {
+        theme,
+        audioProfile: audio,
+        hapticsEnabled: s.haptics_enabled,
+        minimizeToTray: s.minimize_to_tray_on_close,
+        launchAtLogin: s.launch_at_login,
+      };
+    },
+    [onHydrateTheme]
+  );
 
   const pushAnchorRipple = useCallback((ev: AnchorEventPayload) => {
     const state = mutableRef.current;
@@ -243,6 +332,7 @@ export function useTelemetry() {
 
   useEffect(() => {
     if (!isTauriRuntime()) {
+      setSettingsHydrated(true);
       return;
     }
 
@@ -265,31 +355,23 @@ export function useTelemetry() {
 
     const loadInitial = async () => {
       try {
-        const [info, zCfg, rCfg, aCfg, gCfg, apps, master, perm] = await Promise.all([
+        const [info, allSettings, apps, perm, status] = await Promise.all([
           invoke<DeviceInfo>("get_device_info"),
-          invoke<ZoneConfig>("get_zone_config"),
-          invoke<RailConfig>("get_rail_config"),
-          invoke<AnchorConfig>("get_anchor_config"),
-          invoke<GliderConfig>("get_glider_config"),
+          invoke<GlideSettings>("get_all_settings"),
           invoke<AppEntry[]>("get_running_apps"),
-          invoke<boolean>("get_master_enabled"),
           invoke<PermissionStatus>("get_permission_status"),
+          invoke<ActiveRuntimeStatus>("get_active_pause_state"),
         ]);
         if (cancelled) return;
         setDeviceInfo(info);
-        setZoneConfig(zCfg);
-        setRailConfig(rCfg);
-        setAnchorConfig(aCfg);
-        setGliderConfig(gCfg);
-        setRunningAppCount(apps.length);
-        setMasterEnabledState(master);
-        setPermissionStatus(perm);
         mutableRef.current.dimensions = info.dimensions_mm;
-        mutableRef.current.zoneConfig = zCfg;
-        mutableRef.current.anchorConfig = aCfg;
-        mutableRef.current.masterEnabled = master;
+        setRunningApps(apps);
+        setPermissionStatus(perm);
+        setRuntimeStatus(status);
+        applyHydratedSettings(allSettings);
+        setSettingsHydrated(true);
       } catch {
-        // Keep safe defaults if invoked before window initialization completes.
+        setSettingsHydrated(true);
       }
     };
 
@@ -308,7 +390,7 @@ export function useTelemetry() {
           invoke<AppEntry[]>("get_running_apps"),
         ]);
         if (cancelled) return;
-        setRunningAppCount(apps.length);
+        setRunningApps(apps);
         setPermissionStatus((prev) =>
           prev.accessibility_granted === perm.accessibility_granted &&
           prev.platform === perm.platform
@@ -376,13 +458,22 @@ export function useTelemetry() {
       else unlisteners.push(fn);
     });
 
+    void listen<ActiveRuntimeStatus>(RUNTIME_STATUS_EVENT, (event) => {
+      setRuntimeStatus(event.payload);
+      setMasterEnabledState(event.payload.master_enabled);
+      mutableRef.current.masterEnabled = event.payload.master_enabled;
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unlisteners.push(fn);
+    });
+
     return () => {
       cancelled = true;
       window.removeEventListener("focus", onWindowFocus);
       window.clearInterval(interval);
       for (const fn of unlisteners) fn();
     };
-  }, [ingestFrame, pushAnchorRipple]);
+  }, [ingestFrame, pushAnchorRipple, applyHydratedSettings]);
 
   useEffect(() => {
     mutableRef.current.simulatorActive = simulatorEnabled;
@@ -395,6 +486,22 @@ export function useTelemetry() {
       });
     }
   }, [simulatorEnabled, ingestFrame]);
+
+  const persistSystemPrefs = useCallback(
+    (overrides?: Partial<typeof prefsRef.current>) => {
+      const merged = { ...prefsRef.current, ...overrides };
+      prefsRef.current = merged;
+      if (!isTauriRuntime() || !settingsHydrated) return;
+      void invoke("update_system_prefs", {
+        theme: merged.theme,
+        audioProfile: merged.audioProfile.toLowerCase(),
+        hapticsEnabled: merged.hapticsEnabled,
+        minimizeToTrayOnClose: merged.minimizeToTray,
+        launchAtLogin: merged.launchAtLogin,
+      }).catch(() => {});
+    },
+    [settingsHydrated]
+  );
 
   const updateZoneConfig = useCallback((next: ZoneConfig) => {
     setZoneConfig(next);
@@ -457,6 +564,12 @@ export function useTelemetry() {
     void invoke("update_glider_config", { config: next }).catch(() => {});
   }, []);
 
+  const updateExclusionConfig = useCallback((next: ExclusionConfig) => {
+    setExclusionConfig(next);
+    if (!isTauriRuntime()) return;
+    void invoke("update_exclusion_config", { config: next }).catch(() => {});
+  }, []);
+
   const previewGlider = useCallback(() => {
     if (!isTauriRuntime()) return;
     void invoke("preview_glider_window", { visible: true }).catch(() => {});
@@ -470,17 +583,41 @@ export function useTelemetry() {
     void invoke("set_master_enabled", { enabled }).catch(() => {});
   }, []);
 
-  const setHapticsEnabled = useCallback((enabled: boolean) => {
-    tactileAudio.playToggle(enabled);
-    setHapticsEnabledState(enabled);
-    if (!isTauriRuntime()) return;
-    void invoke("set_haptics_enabled", { enabled }).catch(() => {});
-  }, []);
+  const setHapticsEnabled = useCallback(
+    (enabled: boolean) => {
+      tactileAudio.playToggle(enabled);
+      setHapticsEnabledState(enabled);
+      persistSystemPrefs({ hapticsEnabled: enabled });
+    },
+    [persistSystemPrefs]
+  );
 
-  const setAudioProfile = useCallback((profile: AudioProfile) => {
-    setAudioProfileState(profile);
-    tactileAudio.playProfilePreview(profile);
-  }, []);
+  const setAudioProfile = useCallback(
+    (profile: AudioProfile) => {
+      setAudioProfileState(profile);
+      tactileAudio.playProfilePreview(profile);
+      persistSystemPrefs({ audioProfile: profile });
+    },
+    [persistSystemPrefs]
+  );
+
+  const setMinimizeToTray = useCallback(
+    (enabled: boolean) => {
+      tactileAudio.playToggle(enabled);
+      setMinimizeToTrayState(enabled);
+      persistSystemPrefs({ minimizeToTray: enabled });
+    },
+    [persistSystemPrefs]
+  );
+
+  const setLaunchAtLogin = useCallback(
+    (enabled: boolean) => {
+      tactileAudio.playToggle(enabled);
+      setLaunchAtLoginState(enabled);
+      persistSystemPrefs({ launchAtLogin: enabled });
+    },
+    [persistSystemPrefs]
+  );
 
   const requestAccessibilityPermission = useCallback(() => {
     if (!isTauriRuntime()) return;
@@ -489,10 +626,86 @@ export function useTelemetry() {
       .catch(() => {});
   }, []);
 
-  const syncThemeToHud = useCallback((theme: ThemeId) => {
-    if (!isTauriRuntime()) return;
-    void invoke("sync_hud_appearance", { theme }).catch(() => {});
-  }, []);
+  const syncThemeToHud = useCallback(
+    (theme: ThemeId, shouldPersist = false) => {
+      if (!isTauriRuntime()) return;
+      void invoke("sync_hud_appearance", { theme }).catch(() => {});
+      if (shouldPersist) {
+        persistSystemPrefs({ theme });
+      }
+    },
+    [persistSystemPrefs]
+  );
+
+  const exportSettingsJson = useCallback(async (): Promise<string> => {
+    if (!isTauriRuntime()) {
+      return JSON.stringify(
+        {
+          schema_version: 1,
+          master_enabled: masterEnabled,
+          zone_config: zoneConfig,
+          rail_config: railConfig,
+          anchor_config: anchorConfig,
+          glider_config: gliderConfig,
+          exclusion_config: exclusionConfig,
+          audio_profile: audioProfile.toLowerCase(),
+          haptics_enabled: hapticsEnabled,
+          theme: currentTheme,
+          launch_at_login: launchAtLogin,
+          minimize_to_tray_on_close: minimizeToTray,
+          panic_shortcut: panicShortcut,
+        },
+        null,
+        2
+      );
+    }
+    return invoke<string>("export_settings_json");
+  }, [
+    masterEnabled,
+    zoneConfig,
+    railConfig,
+    anchorConfig,
+    gliderConfig,
+    exclusionConfig,
+    audioProfile,
+    hapticsEnabled,
+    currentTheme,
+    launchAtLogin,
+    minimizeToTray,
+    panicShortcut,
+  ]);
+
+  const importSettingsJson = useCallback(
+    async (json: string) => {
+      if (!isTauriRuntime()) {
+        const parsed = JSON.parse(json) as GlideSettings;
+        applyHydratedSettings(parsed);
+        return;
+      }
+      const next = await invoke<GlideSettings>("import_settings_json", { json });
+      applyHydratedSettings(next);
+    },
+    [applyHydratedSettings]
+  );
+
+  const resetAllSettings = useCallback(async () => {
+    if (!isTauriRuntime()) {
+      setZoneConfig(DEFAULT_ZONE_CONFIG);
+      setRailConfig(DEFAULT_RAIL_CONFIG);
+      setAnchorConfig(DEFAULT_ANCHOR_CONFIG);
+      setGliderConfig(DEFAULT_GLIDER_CONFIG);
+      setExclusionConfig(DEFAULT_EXCLUSION_CONFIG);
+      setMasterEnabledState(true);
+      setHapticsEnabledState(true);
+      setAudioProfileState("DROPLET");
+      setLaunchAtLoginState(false);
+      setMinimizeToTrayState(true);
+      onHydrateTheme("oled");
+      return;
+    }
+    const defaults = await invoke<GlideSettings>("reset_all_settings");
+    applyHydratedSettings(defaults);
+  }, [applyHydratedSettings, onHydrateTheme]);
 
   return {
     deviceInfo,
@@ -500,13 +713,20 @@ export function useTelemetry() {
     railConfig,
     anchorConfig,
     gliderConfig,
+    exclusionConfig,
+    runtimeStatus,
+    runningApps,
+    runningAppCount: runningApps.length,
     masterEnabled,
     railTelemetry,
     gliderTelemetry,
-    runningAppCount,
     permissionStatus,
     hapticsEnabled,
     audioProfile,
+    launchAtLogin,
+    minimizeToTray,
+    panicShortcut,
+    settingsHydrated,
     configError,
     anchorError,
     snapshot,
@@ -519,11 +739,17 @@ export function useTelemetry() {
     updateRailConfig,
     updateAnchorConfig,
     updateGliderConfig,
+    updateExclusionConfig,
     previewGlider,
     setMasterEnabled,
     setHapticsEnabled,
     setAudioProfile,
+    setMinimizeToTray,
+    setLaunchAtLogin,
     requestAccessibilityPermission,
     syncThemeToHud,
+    exportSettingsJson,
+    importSettingsJson,
+    resetAllSettings,
   };
 }

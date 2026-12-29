@@ -146,7 +146,7 @@
             <span class="stat-lbl">Native Tauri footprint</span>
           </div>
           <div class="stat-pill g2-surface" data-g2-radius="20">
-            <span class="stat-num tabular">37 tests</span>
+            <span class="stat-num tabular">43 tests</span>
             <span class="stat-lbl">Deterministic core</span>
           </div>
         </div>
@@ -441,13 +441,13 @@
                 <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
               </svg>
             </div>
-            <h3>Rust + Tauri v2 Core</h3>
+            <h3>Rust + Tauri v2 Daemon</h3>
             <p>
-              Pure Rust state machines ingest raw 125 Hz multitouch frames through a bounded
-              drop-oldest channel with zero GC pauses, native OS audio and display calls, and
-              under 25 MB of typical memory usage.
+              Pure Rust state machines run quietly in the menu bar or system tray with atomic JSON
+              settings, per-app game exclusions, launch at login, and a global panic pause key
+              (Cmd+Shift+Opt+G / Ctrl+Shift+Alt+G).
             </p>
-            <div class="feature-meta tabular">Zero shell spawns · 120 fps canvas</div>
+            <div class="feature-meta tabular">Zero shell spawns · 125 Hz · &lt; 25 MB</div>
           </article>
         </div>
       </section>
@@ -481,8 +481,8 @@
               <rect x="42" y="36" width="106" height="22" rx="11" class="svg-badge-engine" />
               <text x="95" y="51" text-anchor="middle" class="svg-badge-text">crates/engine</text>
               <text x="160" y="52" class="svg-heading-text">Shared OS-Agnostic Rust Core</text>
-              <text x="598" y="51" text-anchor="end" class="svg-accent-text tabular">26 tests</text>
-              <text x="42" y="82" class="svg-body-text">zones.rs · rails.rs · anchor.rs · glider.rs · backend.rs · FrameSink (drop-oldest)</text>
+              <text x="598" y="51" text-anchor="end" class="svg-accent-text tabular">32 tests</text>
+              <text x="42" y="82" class="svg-body-text">zones · rails · anchor · glider · config · exclusions · FrameSink</text>
 
               <!-- Down arrows -->
               <line x1="172" y1="106" x2="172" y2="132" class="svg-line-engine" stroke-width="1.8" />
@@ -682,7 +682,7 @@ npm run tauri dev</code></pre>
           <img src="./favicon.svg" width="28" height="28" alt="" />
           <div>
             <div class="footer-title">Glide</div>
-            <div class="footer-sub tabular">v0.1.0 · Phases 1–4 complete · Phase 5 planned</div>
+            <div class="footer-sub tabular">v0.1.0 · Phases 1–5 complete · Tray daemon, exclusions &amp; panic shortcut</div>
           </div>
         </div>
 

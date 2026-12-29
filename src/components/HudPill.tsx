@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { FastForward, Rewind, Sun, Volume2, VolumeX } from "lucide-react";
+import {
+  FastForward,
+  PauseCircle,
+  PlayCircle,
+  Rewind,
+  Sun,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { G2Surface } from "../ui/G2Surface";
 import {
   ANCHOR_SHORT_LABELS,
@@ -13,11 +21,18 @@ import {
 const HUD_UPDATE_EVENT = "glide://hud-update";
 const ANCHOR_EVENT = "glide://anchor-event";
 const THEME_CHANGED_EVENT = "glide://theme-changed";
+const PANIC_TOAST_EVENT = "glide://panic-toast";
 const RAIL_HOLD_MS = 650;
 const ANCHOR_HOLD_MS = 500;
+const PANIC_HOLD_MS = 900;
 
 interface AppearancePayload {
   theme: ThemeId;
+}
+
+interface PanicToastPayload {
+  paused: boolean;
+  shortcut: string;
 }
 
 const INITIAL_HUD: HudState = {
@@ -40,7 +55,8 @@ function resolveTheme(theme: ThemeId): ResolvedThemeId {
 export function HudPill() {
   const [hud, setHud] = useState<HudState>(INITIAL_HUD);
   const [anchorEv, setAnchorEv] = useState<AnchorEventPayload | null>(null);
-  const [mode, setMode] = useState<"rail" | "anchor">("rail");
+  const [panicToast, setPanicToast] = useState<PanicToastPayload | null>(null);
+  const [mode, setMode] = useState<"rail" | "anchor" | "panic">("rail");
   const [shown, setShown] = useState(false);
   const hideTimerRef = useRef<number | null>(null);
   const railVisibleRef = useRef(false);
@@ -106,12 +122,56 @@ export function HudPill() {
       else unlisteners.push(fn);
     });
 
+    void listen<PanicToastPayload>(PANIC_TOAST_EVENT, (event) => {
+      railVisibleRef.current = false;
+      clearTimer();
+      setPanicToast(event.payload);
+      setMode("panic");
+      setShown(true);
+      hideTimerRef.current = window.setTimeout(() => {
+        setShown(false);
+        hideTimerRef.current = null;
+      }, PANIC_HOLD_MS);
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unlisteners.push(fn);
+    });
+
     return () => {
       cancelled = true;
       clearTimer();
       for (const fn of unlisteners) fn();
     };
   }, []);
+
+  if (mode === "panic" && panicToast) {
+    return (
+      <div className="hud-root">
+        <div className={`hud-motion-wrap hud-anchor-size ${shown ? "is-shown" : ""}`}>
+          <G2Surface radius={30} smoothing={0.6} className="hud-pill-surface hud-panic-surface">
+            <span
+              className={`hud-panic-badge ${panicToast.paused ? "is-paused" : "is-active"}`}
+              aria-hidden="true"
+            >
+              {panicToast.paused ? (
+                <PauseCircle size={18} strokeWidth={2.2} />
+              ) : (
+                <PlayCircle size={18} strokeWidth={2.2} />
+              )}
+            </span>
+            <span className={`hud-label ${panicToast.paused ? "is-undone" : ""}`}>
+              {panicToast.paused ? "Glide paused" : "Glide active"}
+            </span>
+            <span
+              className={`hud-glide-chip ${panicToast.paused ? "is-undone" : ""}`}
+            >
+              {panicToast.paused ? "Lock off" : "Live"}
+            </span>
+          </G2Surface>
+        </div>
+      </div>
+    );
+  }
 
   if (mode === "anchor" && anchorEv) {
     const dotX = 4 + Math.min(Math.max(anchorEv.screenXNorm, 0), 1) * 24;
@@ -149,9 +209,7 @@ export function HudPill() {
               />
             </svg>
 
-            <span
-              className={`hud-label ${anchorEv.undone ? "is-undone" : ""}`}
-            >
+            <span className={`hud-label ${anchorEv.undone ? "is-undone" : ""}`}>
               {label}
             </span>
 

@@ -11,12 +11,14 @@ mod win32 {
     use std::sync::{Arc, Mutex};
     use std::thread::{self, JoinHandle};
 
-    use glide_engine::{AppEntry, OsController, PermissionStatus, RailKind};
-    use windows::core::w;
-    use windows::Win32::Foundation::{BOOL, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
+    use glide_engine::{
+        AppEntry, ForegroundAppInfo, OsController, PermissionStatus, RailKind,
+    };
+    use windows::core::{w, BOOL, PWSTR};
+    use windows::Win32::Foundation::{CloseHandle, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
     use windows::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
     use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
     use windows::Win32::Media::Audio::{
@@ -26,18 +28,23 @@ mod win32 {
         CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
     };
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
         KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_LBUTTON, VK_LEFT, VK_RBUTTON, VK_RIGHT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-        EnumWindows, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowLongW,
-        GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-        PostMessageW, PostQuitMessage, RegisterClassExW, SetCursorPos, SetForegroundWindow,
-        SetWindowsHookExW, ShowWindow, TranslateMessage, UnhookWindowsHookEx, GWL_EXSTYLE,
-        HWND_MESSAGE, MSG, SW_RESTORE, WH_MOUSE_LL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
-        WM_DESTROY, WM_MOUSEMOVE, WNDCLASSEXW, WS_EX_TOOLWINDOW,
+        EnumWindows, GetCursorPos, GetDesktopWindow, GetForegroundWindow, GetMessageW,
+        GetShellWindow, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+        GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, PostQuitMessage,
+        RegisterClassExW, SetCursorPos, SetForegroundWindow, SetWindowsHookExW, ShowWindow,
+        TranslateMessage, UnhookWindowsHookEx, GWL_EXSTYLE, HWND_MESSAGE, MSG, SW_RESTORE,
+        WH_MOUSE_LL, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_MOUSEMOVE,
+        WNDCLASSEXW, WS_EX_TOOLWINDOW,
     };
 
     static HOOK_CURSOR_FROZEN: AtomicBool = AtomicBool::new(false);
@@ -373,6 +380,106 @@ mod win32 {
             }
         }
 
+        fn foreground_app(&self) -> Option<ForegroundAppInfo> {
+            unsafe {
+                let hwnd = GetForegroundWindow();
+                if hwnd.0.is_null() {
+                    return None;
+                }
+                let desktop = GetDesktopWindow();
+                let shell = GetShellWindow();
+                let is_shell_window = hwnd == desktop || hwnd == shell;
+
+                let mut pid: u32 = 0;
+                let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                if pid == 0 {
+                    return None;
+                }
+
+                let mut title = String::new();
+                let title_len = GetWindowTextLengthW(hwnd);
+                if title_len > 0 {
+                    let mut buf = vec![0u16; (title_len + 1) as usize];
+                    let copied = GetWindowTextW(hwnd, &mut buf);
+                    if copied > 0 {
+                        title = String::from_utf16_lossy(&buf[..copied as usize]);
+                    }
+                }
+
+                let mut exe_name = String::new();
+                if let Ok(proc_handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                    let mut path_buf = vec![0u16; 1024];
+                    let mut size = path_buf.len() as u32;
+                    if QueryFullProcessImageNameW(
+                        proc_handle,
+                        PROCESS_NAME_FORMAT(0),
+                        PWSTR(path_buf.as_mut_ptr()),
+                        &mut size,
+                    )
+                    .is_ok()
+                        && size > 0
+                    {
+                        let full = String::from_utf16_lossy(&path_buf[..size as usize]);
+                        if let Some(file) = full.rsplit(['\\', '/']).next() {
+                            exe_name = file.to_ascii_lowercase();
+                        }
+                    }
+                    let _ = CloseHandle(proc_handle);
+                }
+
+                let identifier = if !exe_name.is_empty() {
+                    exe_name.clone()
+                } else if !title.is_empty() {
+                    title.to_ascii_lowercase()
+                } else {
+                    format!("pid:{pid}")
+                };
+
+                let name = if !exe_name.is_empty() {
+                    let stem = exe_name.strip_suffix(".exe").unwrap_or(&exe_name);
+                    let mut chars = stem.chars();
+                    match chars.next() {
+                        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                        None => title.clone(),
+                    }
+                } else if !title.is_empty() {
+                    title
+                } else {
+                    identifier.clone()
+                };
+
+                let mut is_fullscreen = false;
+                if !is_shell_window {
+                    let mut rc_win = RECT::default();
+                    if GetWindowRect(hwnd, &mut rc_win).is_ok() {
+                        let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                        let mut mi = MONITORINFO {
+                            cbSize: size_of::<MONITORINFO>() as u32,
+                            ..Default::default()
+                        };
+                        if GetMonitorInfoW(hmon, &mut mi).as_bool() {
+                            let rc_mon = mi.rcMonitor;
+                            let w = rc_win.right - rc_win.left;
+                            let h = rc_win.bottom - rc_win.top;
+                            if w >= 200 && h >= 200 {
+                                is_fullscreen = (rc_win.left - rc_mon.left).abs() <= 4
+                                    && (rc_win.top - rc_mon.top).abs() <= 4
+                                    && (rc_win.right - rc_mon.right).abs() <= 4
+                                    && (rc_win.bottom - rc_mon.bottom).abs() <= 4;
+                            }
+                        }
+                    }
+                }
+
+                Some(ForegroundAppInfo {
+                    name,
+                    identifier,
+                    pid,
+                    is_fullscreen,
+                })
+            }
+        }
+
         fn warp_cursor(
             &self,
             target_x_norm: f32,
@@ -477,7 +584,9 @@ pub use win32::WindowsOsController;
 mod stub {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use glide_engine::{AppEntry, OsController, PermissionStatus, RailKind};
+    use glide_engine::{
+        AppEntry, ForegroundAppInfo, OsController, PermissionStatus, RailKind,
+    };
 
     #[derive(Default)]
     pub struct WindowsOsController {
@@ -519,6 +628,9 @@ mod stub {
         fn prewarm_app_icons(&self) {}
         fn activate_app(&self, _pid: u32) -> Result<(), String> {
             Ok(())
+        }
+        fn foreground_app(&self) -> Option<ForegroundAppInfo> {
+            None
         }
         fn warp_cursor(&self, _x: f32, _y: f32, _inset: f32, _save: bool) {}
         fn undo_last_warp(&self) {}

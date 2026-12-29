@@ -1,5 +1,6 @@
 use crossbeam_channel::{bounded, Receiver, Sender, TrySendError};
 
+use crate::exclusions::ForegroundAppInfo;
 use crate::glider::AppEntry;
 use crate::rails::RailKind;
 use crate::types::{DeviceInfo, PermissionStatus, TouchFrame, ZoneConfig};
@@ -106,6 +107,9 @@ pub trait OsController: Send + Sync {
 
     /// Immediately brings the running app with `pid` to the foreground (unhiding if needed).
     fn activate_app(&self, pid: u32) -> Result<(), String>;
+
+    /// Returns the currently focused foreground app (bundle ID / exe name + fullscreen flag).
+    fn foreground_app(&self) -> Option<ForegroundAppInfo>;
 
     /// Teleports the OS cursor to normalized `(target_x_norm, target_y_norm)` inside the
     /// active display bounds inset by `edge_inset_px`, cancelling post-warp suppression.

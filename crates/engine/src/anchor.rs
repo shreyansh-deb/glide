@@ -16,6 +16,7 @@ pub enum AnchorMappingMode {
 
 /// Tuning parameters for Absolute Anchor -> Relative Glide cursor warping.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AnchorConfig {
     pub enabled: bool,
     pub mapping_mode: AnchorMappingMode,
@@ -192,6 +193,11 @@ impl AnchorEngine {
         if !self.config.enabled && matches!(self.state, AnchorState::PendingConfirm { .. }) {
             self.state = AnchorState::SuppressedUntilLift;
         }
+    }
+
+    /// Resets any pending/warped anchor state safely (used on panic pause or exclusion switch).
+    pub fn reset(&mut self) {
+        self.state = AnchorState::Idle;
     }
 
     /// Remaining cooldown time (ms) before the next fresh anchor touchdown can warp.

@@ -151,6 +151,100 @@ export interface DeviceInfo {
 
 export type ThemeId = "oled" | "dark" | "dusk" | "light" | "system";
 export type ResolvedThemeId = "oled" | "dark" | "dusk" | "light";
+export type AppView = "studio" | "system";
+
+export interface ForegroundAppInfo {
+  name: string;
+  identifier: string;
+  pid: number;
+  is_fullscreen: boolean;
+}
+
+export interface AppExclusionRule {
+  id: string;
+  app_name: string;
+  identifier: string;
+  pause_rails: boolean;
+  pause_anchor: boolean;
+  pause_glider: boolean;
+}
+
+export interface ExclusionConfig {
+  enabled: boolean;
+  pause_all_in_fullscreen: boolean;
+  rules: AppExclusionRule[];
+}
+
+export interface EffectivePauseState {
+  rails_paused: boolean;
+  anchor_paused: boolean;
+  glider_paused: boolean;
+  matched_reason: string | null;
+}
+
+export interface ActiveRuntimeStatus {
+  foreground_app: ForegroundAppInfo | null;
+  pause_state: EffectivePauseState;
+  master_enabled: boolean;
+  panic_shortcut_error: string | null;
+}
+
+export interface GlideSettings {
+  schema_version: number;
+  master_enabled: boolean;
+  zone_config: ZoneConfig;
+  rail_config: RailConfig;
+  anchor_config: AnchorConfig;
+  glider_config: GliderConfig;
+  exclusion_config: ExclusionConfig;
+  audio_profile: string;
+  haptics_enabled: boolean;
+  theme: string;
+  launch_at_login: boolean;
+  minimize_to_tray_on_close: boolean;
+  panic_shortcut: string;
+}
+
+export const DEFAULT_EXCLUSION_CONFIG: ExclusionConfig = {
+  enabled: true,
+  pause_all_in_fullscreen: false,
+  rules: [],
+};
+
+export const PRESET_GAMING_RULES: AppExclusionRule[] = [
+  {
+    id: "com.mojang.minecraft",
+    app_name: "Minecraft",
+    identifier: "com.mojang.minecraft",
+    pause_rails: true,
+    pause_anchor: true,
+    pause_glider: true,
+  },
+  {
+    id: "valorant.exe",
+    app_name: "Valorant",
+    identifier: "valorant.exe",
+    pause_rails: true,
+    pause_anchor: true,
+    pause_glider: true,
+  },
+  {
+    id: "cs2.exe",
+    app_name: "Counter-Strike 2",
+    identifier: "cs2.exe",
+    pause_rails: true,
+    pause_anchor: true,
+    pause_glider: true,
+  },
+  {
+    id: "org.blenderfoundation.blender",
+    app_name: "Blender",
+    identifier: "org.blenderfoundation.blender",
+    pause_rails: false,
+    pause_anchor: true,
+    pause_glider: true,
+  },
+];
 
 export const DEFAULT_DIMENSIONS_MM: PadDimensionsMm = {
   width_mm: 160,

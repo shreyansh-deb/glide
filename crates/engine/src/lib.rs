@@ -3,6 +3,8 @@
 
 pub mod anchor;
 pub mod backend;
+pub mod config;
+pub mod exclusions;
 pub mod glider;
 pub mod rails;
 pub mod types;
@@ -13,6 +15,10 @@ pub use anchor::{
     AnchorEventPayload, AnchorMappingMode,
 };
 pub use backend::{create_frame_channel, FrameReceiver, FrameSink, OsController, TrackpadBackend};
+pub use config::{GlideSettings, CURRENT_SCHEMA_VERSION, DEFAULT_PANIC_SHORTCUT};
+pub use exclusions::{
+    evaluate_exclusions, AppExclusionRule, EffectivePauseState, ExclusionConfig, ForegroundAppInfo,
+};
 pub use glider::{
     AppEntry, GliderCommand, GliderConfig, GliderEngine, GliderPhase, GliderTelemetry,
 };

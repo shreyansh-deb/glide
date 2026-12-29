@@ -1,3 +1,8 @@
+mod settings_store;
+mod tray;
+
+use std::path::PathBuf;
+use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
@@ -5,13 +10,20 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{bounded, RecvTimeoutError, Sender};
 use glide_engine::{
-    create_frame_channel, AnchorCommand, AnchorConfig, AnchorEngine, AppEntry, DeviceInfo,
-    EngineCommand, GliderCommand, GliderConfig, GliderEngine, GliderTelemetry, HudState,
+    create_frame_channel, evaluate_exclusions, AnchorCommand, AnchorConfig, AnchorEngine,
+    AppEntry, DeviceInfo, EffectivePauseState, EngineCommand, ExclusionConfig, ForegroundAppInfo,
+    GlideSettings, GliderCommand, GliderConfig, GliderEngine, GliderTelemetry, HudState,
     OsController, PermissionStatus, RailConfig, RailEngine, RailKind, RailPhase, RailTelemetry,
-    TouchFrame, TrackpadBackend, ZoneConfig,
+    TouchFrame, TrackpadBackend, ZoneConfig, DEFAULT_PANIC_SHORTCUT,
 };
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, Manager, PhysicalPosition, RunEvent, State, WebviewWindow};
+use tauri::{Emitter, Manager, PhysicalPosition, RunEvent, State, WebviewWindow, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt as AutostartExt};
+use tauri_plugin_global_shortcut::{
+    GlobalShortcutExt, Shortcut, ShortcutState,
+};
+
+use tray::TrayHandles;
 
 const TOUCH_FRAME_EVENT: &str = "glide://touch-frame";
 const HUD_UPDATE_EVENT: &str = "glide://hud-update";
@@ -22,6 +34,8 @@ const GLIDER_UPDATE_EVENT: &str = "glide://glider-update";
 const GLIDER_TELEMETRY_EVENT: &str = "glide://glider-telemetry";
 const HUD_APPEARANCE_EVENT: &str = "glide://hud-appearance";
 const THEME_CHANGED_EVENT: &str = "glide://theme-changed";
+const RUNTIME_STATUS_EVENT: &str = "glide://runtime-status";
+const PANIC_TOAST_EVENT: &str = "glide://panic-toast";
 
 /// Bounded non-blocking channel capacity (drop-oldest on producer overflow).
 const CHANNEL_CAPACITY: usize = 4;
@@ -29,7 +43,9 @@ const CHANNEL_CAPACITY: usize = 4;
 const MIN_EMIT_INTERVAL: Duration = Duration::from_micros(8_000);
 const HUD_HIDE_DELAY: Duration = Duration::from_millis(920);
 const ANCHOR_HUD_HIDE_DELAY: Duration = Duration::from_millis(740);
+const PANIC_HUD_HIDE_DELAY: Duration = Duration::from_millis(1050);
 const GLIDER_HIDE_DELAY: Duration = Duration::from_millis(240);
+const FG_POLL_INTERVAL: Duration = Duration::from_millis(250);
 const HUD_BOTTOM_MARGIN_PX: i32 = 92;
 const GLIDER_BOTTOM_MARGIN_PX: i32 = 36;
 
@@ -44,6 +60,21 @@ struct DetentTickPayload {
 #[serde(rename_all = "camelCase")]
 struct ThemePayload {
     theme: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PanicToastPayload {
+    paused: bool,
+    shortcut: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ActiveRuntimeStatus {
+    pub foreground_app: Option<ForegroundAppInfo>,
+    pub pause_state: EffectivePauseState,
+    pub master_enabled: bool,
+    pub panic_shortcut_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -121,14 +152,130 @@ struct AppState {
     backend: Mutex<Box<dyn TrackpadBackend>>,
     os: Arc<dyn OsController>,
     os_tx: Sender<OsJob>,
+    settings_path: Mutex<Option<PathBuf>>,
+    settings: Arc<RwLock<GlideSettings>>,
     zone_config: Arc<RwLock<ZoneConfig>>,
     rail_config: Arc<RwLock<RailConfig>>,
     anchor_config: Arc<RwLock<AnchorConfig>>,
     glider_config: Arc<RwLock<GliderConfig>>,
+    exclusion_config: Arc<RwLock<ExclusionConfig>>,
+    runtime_status: Arc<RwLock<ActiveRuntimeStatus>>,
+    tray: Mutex<Option<TrayHandles>>,
     master_enabled: Arc<AtomicBool>,
     haptics_enabled: Arc<AtomicBool>,
+    minimize_to_tray_on_close: Arc<AtomicBool>,
+    quit_requested: Arc<AtomicBool>,
+    panic_seq: Arc<AtomicU32>,
     preview_seq: Arc<AtomicU32>,
     stop_flag: Arc<AtomicBool>,
+    panic_shortcut_error: Mutex<Option<String>>,
+}
+
+fn persist_settings(state: &AppState) {
+    let path = state.settings_path.lock().ok().and_then(|g| g.clone());
+    let Some(path) = path else {
+        return;
+    };
+    let snapshot = state
+        .settings
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    if let Err(err) = settings_store::save_settings(&path, &snapshot) {
+        eprintln!("glide: failed to persist settings: {err}");
+    }
+}
+
+fn sync_tray_and_emit(app: &tauri::AppHandle, state: &AppState) {
+    let master_on = state.master_enabled.load(Ordering::Acquire);
+    let r_on = state.rail_config.read().map(|g| g.enabled).unwrap_or(true);
+    let a_on = state.anchor_config.read().map(|g| g.enabled).unwrap_or(true);
+    let g_on = state.glider_config.read().map(|g| g.enabled).unwrap_or(true);
+    let sc_err = state
+        .panic_shortcut_error
+        .lock()
+        .ok()
+        .and_then(|g| g.clone());
+
+    let status = {
+        let mut guard = state.runtime_status.write().unwrap_or_else(|e| e.into_inner());
+        guard.master_enabled = master_on;
+        guard.panic_shortcut_error = sc_err;
+        guard.clone()
+    };
+
+    if let Ok(tray_guard) = state.tray.lock() {
+        if let Some(ref handles) = *tray_guard {
+            handles.update_status(master_on, status.pause_state.matched_reason.as_deref());
+            handles.update_toggles(r_on, a_on, g_on);
+        }
+    }
+
+    let _ = app.emit_to("main", RUNTIME_STATUS_EVENT, &status);
+}
+
+fn toggle_master_and_notify(app: &tauri::AppHandle, show_toast: bool) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let prev = state.master_enabled.load(Ordering::Acquire);
+    let next = !prev;
+    state.master_enabled.store(next, Ordering::Release);
+    state.os.set_cursor_frozen(false);
+    state.panic_seq.fetch_add(1, Ordering::AcqRel);
+
+    if let Ok(mut s) = state.settings.write() {
+        s.master_enabled = next;
+    }
+    persist_settings(&state);
+
+    if !next {
+        let hide_glider = GliderUpdatePayload {
+            visible: false,
+            apps: Vec::new(),
+            selected_index: 0,
+            pointer_norm: 0.5,
+            cancel_hover: false,
+            committed_app_name: None,
+            tick_seq: 0,
+        };
+        let _ = app.emit_to("glider", GLIDER_UPDATE_EVENT, &hide_glider);
+        if let Some(gwin) = app.get_webview_window("glider") {
+            let _ = gwin.hide();
+        }
+    }
+
+    sync_tray_and_emit(app, &state);
+
+    if show_toast {
+        let shortcut = state
+            .settings
+            .read()
+            .map(|s| s.panic_shortcut.clone())
+            .unwrap_or_else(|_| DEFAULT_PANIC_SHORTCUT.into());
+        if let Some(hud) = app.get_webview_window("hud") {
+            let _ = hud.show();
+        }
+        let _ = app.emit_to(
+            "hud",
+            PANIC_TOAST_EVENT,
+            &PanicToastPayload {
+                paused: !next,
+                shortcut,
+            },
+        );
+        let app_clone = app.clone();
+        let seq = state.panic_seq.load(Ordering::Acquire);
+        let seq_ref = Arc::clone(&state.panic_seq);
+        thread::spawn(move || {
+            thread::sleep(PANIC_HUD_HIDE_DELAY);
+            if seq_ref.load(Ordering::Acquire) == seq {
+                if let Some(hud) = app_clone.get_webview_window("hud") {
+                    let _ = hud.hide();
+                }
+            }
+        });
+    }
 }
 
 fn create_platform_backend(initial_zone_config: ZoneConfig) -> Box<dyn TrackpadBackend> {
@@ -193,7 +340,13 @@ fn configure_macos_main_webview(window: &WebviewWindow) {
 fn configure_macos_main_webview(_window: &WebviewWindow) {}
 
 /// Configures a click-through floating overlay window positioned bottom-center.
-fn configure_overlay_window(win: &WebviewWindow, width_dip: f64, height_dip: f64, bottom_margin_dip: i32, level: isize) {
+fn configure_overlay_window(
+    win: &WebviewWindow,
+    width_dip: f64,
+    height_dip: f64,
+    bottom_margin_dip: i32,
+    level: isize,
+) {
     let _ = win.set_ignore_cursor_events(true);
     let _ = win.set_always_on_top(true);
 
@@ -255,6 +408,63 @@ fn configure_overlay_window(win: &WebviewWindow, width_dip: f64, height_dip: f64
     }
 }
 
+fn apply_all_settings_to_state(app: &tauri::AppHandle, state: &AppState, next: GlideSettings) {
+    let clean = next.sanitized();
+
+    if let Ok(mut g) = state.zone_config.write() {
+        *g = clean.zone_config;
+    }
+    if let Ok(backend) = state.backend.lock() {
+        backend.update_zone_config(clean.zone_config);
+    }
+    if let Ok(mut g) = state.rail_config.write() {
+        *g = clean.rail_config;
+    }
+    if let Ok(mut g) = state.anchor_config.write() {
+        *g = clean.anchor_config;
+    }
+    if let Ok(mut g) = state.glider_config.write() {
+        *g = clean.glider_config;
+    }
+    if let Ok(mut g) = state.exclusion_config.write() {
+        *g = clean.exclusion_config.clone();
+    }
+
+    state
+        .master_enabled
+        .store(clean.master_enabled, Ordering::Release);
+    state
+        .haptics_enabled
+        .store(clean.haptics_enabled, Ordering::Release);
+    state
+        .minimize_to_tray_on_close
+        .store(clean.minimize_to_tray_on_close, Ordering::Release);
+
+    if let Ok(mut s) = state.settings.write() {
+        *s = clean.clone();
+    }
+    persist_settings(state);
+
+    let theme_payload = ThemePayload {
+        theme: clean.theme.clone(),
+    };
+    let _ = app.emit_to("hud", HUD_APPEARANCE_EVENT, &theme_payload);
+    let _ = app.emit_to("hud", THEME_CHANGED_EVENT, &theme_payload);
+    let _ = app.emit_to("glider", THEME_CHANGED_EVENT, &theme_payload);
+
+    // Immediately re-evaluate exclusions against cached foreground app.
+    let fg = state
+        .runtime_status
+        .read()
+        .ok()
+        .and_then(|st| st.foreground_app.clone());
+    let pause_state = evaluate_exclusions(&clean.exclusion_config, fg.as_ref());
+    if let Ok(mut rt) = state.runtime_status.write() {
+        rt.pause_state = pause_state;
+    }
+    sync_tray_and_emit(app, state);
+}
+
 #[tauri::command]
 fn get_device_info(state: State<'_, AppState>) -> DeviceInfo {
     match state.backend.lock() {
@@ -268,6 +478,156 @@ fn get_device_info(state: State<'_, AppState>) -> DeviceInfo {
             diagnostic_hint: Some("Failed to lock trackpad backend state.".into()),
         },
     }
+}
+
+#[tauri::command]
+fn get_all_settings(state: State<'_, AppState>) -> GlideSettings {
+    state
+        .settings
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn get_active_pause_state(state: State<'_, AppState>) -> ActiveRuntimeStatus {
+    state
+        .runtime_status
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or(ActiveRuntimeStatus {
+            foreground_app: None,
+            pause_state: EffectivePauseState::default(),
+            master_enabled: state.master_enabled.load(Ordering::Acquire),
+            panic_shortcut_error: None,
+        })
+}
+
+#[tauri::command]
+fn update_exclusion_config(
+    config: ExclusionConfig,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let clean = config.sanitized();
+    if let Ok(mut guard) = state.exclusion_config.write() {
+        *guard = clean.clone();
+    }
+    if let Ok(mut s) = state.settings.write() {
+        s.exclusion_config = clean.clone();
+    }
+    persist_settings(&state);
+
+    let fg = state
+        .runtime_status
+        .read()
+        .ok()
+        .and_then(|st| st.foreground_app.clone());
+    let pause_state = evaluate_exclusions(&clean, fg.as_ref());
+    if let Ok(mut rt) = state.runtime_status.write() {
+        rt.pause_state = pause_state;
+    }
+    sync_tray_and_emit(&app, &state);
+    Ok(())
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn update_system_prefs(
+    theme: String,
+    audio_profile: String,
+    haptics_enabled: bool,
+    minimize_to_tray_on_close: bool,
+    launch_at_login: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let prev_launch = state
+        .settings
+        .read()
+        .map(|s| s.launch_at_login)
+        .unwrap_or(false);
+
+    let updated = {
+        let mut s = state
+            .settings
+            .read()
+            .map(|g| g.clone())
+            .unwrap_or_default();
+        s.theme = theme;
+        s.audio_profile = audio_profile;
+        s.haptics_enabled = haptics_enabled;
+        s.minimize_to_tray_on_close = minimize_to_tray_on_close;
+        s.launch_at_login = launch_at_login;
+        s.sanitized()
+    };
+
+    state
+        .haptics_enabled
+        .store(updated.haptics_enabled, Ordering::Release);
+    state
+        .minimize_to_tray_on_close
+        .store(updated.minimize_to_tray_on_close, Ordering::Release);
+
+    if let Ok(mut g) = state.settings.write() {
+        *g = updated.clone();
+    }
+    persist_settings(&state);
+
+    // Only modify OS login items when the user explicitly toggles the preference.
+    if launch_at_login != prev_launch {
+        let autostart = app.autolaunch();
+        let res = if launch_at_login {
+            autostart.enable()
+        } else {
+            autostart.disable()
+        };
+        if let Err(err) = res {
+            eprintln!("glide: autostart update failed: {err}");
+        }
+    }
+
+    let payload = ThemePayload {
+        theme: updated.theme,
+    };
+    let _ = app.emit_to("hud", HUD_APPEARANCE_EVENT, &payload);
+    let _ = app.emit_to("hud", THEME_CHANGED_EVENT, &payload);
+    let _ = app.emit_to("glider", THEME_CHANGED_EVENT, &payload);
+    Ok(())
+}
+
+#[tauri::command]
+fn reset_all_settings(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<GlideSettings, String> {
+    let defaults = GlideSettings::default();
+    apply_all_settings_to_state(&app, &state, defaults.clone());
+    Ok(defaults)
+}
+
+#[tauri::command]
+fn export_settings_json(state: State<'_, AppState>) -> Result<String, String> {
+    let snapshot = state
+        .settings
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    serde_json::to_string_pretty(&snapshot)
+        .map_err(|e| format!("failed to export settings JSON: {e}"))
+}
+
+#[tauri::command]
+fn import_settings_json(
+    json: String,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<GlideSettings, String> {
+    let parsed: GlideSettings = serde_json::from_str(&json)
+        .map_err(|e| format!("invalid settings JSON: {e}"))?;
+    let clean = parsed.sanitized();
+    apply_all_settings_to_state(&app, &state, clean.clone());
+    Ok(clean)
 }
 
 #[tauri::command]
@@ -292,9 +652,13 @@ fn update_zone_config(config: ZoneConfig, state: State<'_, AppState>) -> Result<
     if let Ok(mut guard) = state.zone_config.write() {
         *guard = config;
     }
+    if let Ok(mut s) = state.settings.write() {
+        s.zone_config = config;
+    }
     if let Ok(backend) = state.backend.lock() {
         backend.update_zone_config(config);
     }
+    persist_settings(&state);
     Ok(())
 }
 
@@ -308,14 +672,23 @@ fn get_rail_config(state: State<'_, AppState>) -> RailConfig {
 }
 
 #[tauri::command]
-fn update_rail_config(config: RailConfig, state: State<'_, AppState>) -> Result<(), String> {
+fn update_rail_config(
+    config: RailConfig,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
     config.validate()?;
     if let Ok(mut guard) = state.rail_config.write() {
         *guard = config;
     }
+    if let Ok(mut s) = state.settings.write() {
+        s.rail_config = config;
+    }
     if !config.enabled {
         state.os.set_cursor_frozen(false);
     }
+    persist_settings(&state);
+    sync_tray_and_emit(&app, &state);
     Ok(())
 }
 
@@ -329,11 +702,20 @@ fn get_anchor_config(state: State<'_, AppState>) -> AnchorConfig {
 }
 
 #[tauri::command]
-fn update_anchor_config(config: AnchorConfig, state: State<'_, AppState>) -> Result<(), String> {
+fn update_anchor_config(
+    config: AnchorConfig,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
     config.validate()?;
     if let Ok(mut guard) = state.anchor_config.write() {
         *guard = config;
     }
+    if let Ok(mut s) = state.settings.write() {
+        s.anchor_config = config;
+    }
+    persist_settings(&state);
+    sync_tray_and_emit(&app, &state);
     Ok(())
 }
 
@@ -347,14 +729,23 @@ fn get_glider_config(state: State<'_, AppState>) -> GliderConfig {
 }
 
 #[tauri::command]
-fn update_glider_config(config: GliderConfig, state: State<'_, AppState>) -> Result<(), String> {
+fn update_glider_config(
+    config: GliderConfig,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
     config.validate()?;
     if let Ok(mut guard) = state.glider_config.write() {
         *guard = config;
     }
+    if let Ok(mut s) = state.settings.write() {
+        s.glider_config = config;
+    }
     if !config.enabled {
         state.os.set_cursor_frozen(false);
     }
+    persist_settings(&state);
+    sync_tray_and_emit(&app, &state);
     Ok(())
 }
 
@@ -438,17 +829,31 @@ fn get_master_enabled(state: State<'_, AppState>) -> bool {
 }
 
 #[tauri::command]
-fn set_master_enabled(enabled: bool, state: State<'_, AppState>) -> Result<(), String> {
+fn set_master_enabled(
+    enabled: bool,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
     state.master_enabled.store(enabled, Ordering::Release);
     if !enabled {
         state.os.set_cursor_frozen(false);
+        state.panic_seq.fetch_add(1, Ordering::AcqRel);
     }
+    if let Ok(mut s) = state.settings.write() {
+        s.master_enabled = enabled;
+    }
+    persist_settings(&state);
+    sync_tray_and_emit(&app, &state);
     Ok(())
 }
 
 #[tauri::command]
 fn set_haptics_enabled(enabled: bool, state: State<'_, AppState>) {
     state.haptics_enabled.store(enabled, Ordering::Release);
+    if let Ok(mut s) = state.settings.write() {
+        s.haptics_enabled = enabled;
+    }
+    persist_settings(&state);
 }
 
 #[tauri::command]
@@ -468,6 +873,44 @@ fn sync_hud_appearance(app: tauri::AppHandle, theme: String) {
     let _ = app.emit_to("hud", HUD_APPEARANCE_EVENT, &payload);
     let _ = app.emit_to("hud", THEME_CHANGED_EVENT, &payload);
     let _ = app.emit_to("glider", THEME_CHANGED_EVENT, &payload);
+}
+
+fn spawn_foreground_watcher(
+    app_handle: tauri::AppHandle,
+    os: Arc<dyn OsController>,
+    exclusion_config: Arc<RwLock<ExclusionConfig>>,
+    runtime_status: Arc<RwLock<ActiveRuntimeStatus>>,
+    stop_flag: Arc<AtomicBool>,
+) {
+    let _ = thread::Builder::new()
+        .name("glide-fg-watcher".into())
+        .spawn(move || {
+            let mut last_fg: Option<ForegroundAppInfo> = None;
+            let mut last_pause = EffectivePauseState::default();
+
+            while !stop_flag.load(Ordering::Acquire) {
+                let fg = os.foreground_app();
+                let excl = exclusion_config
+                    .read()
+                    .map(|g| g.clone())
+                    .unwrap_or_default();
+                let pause_state = evaluate_exclusions(&excl, fg.as_ref());
+
+                if fg != last_fg || pause_state != last_pause {
+                    last_fg = fg.clone();
+                    last_pause = pause_state.clone();
+
+                    if let Ok(mut rt) = runtime_status.write() {
+                        rt.foreground_app = fg;
+                        rt.pause_state = pause_state;
+                    }
+                    if let Some(state) = app_handle.try_state::<AppState>() {
+                        sync_tray_and_emit(&app_handle, &state);
+                    }
+                }
+                thread::sleep(FG_POLL_INTERVAL);
+            }
+        });
 }
 
 fn spawn_os_worker(os: Arc<dyn OsController>, scalars: Arc<SharedScalars>) -> Sender<OsJob> {
@@ -544,8 +987,10 @@ fn spawn_telemetry_forwarder(
     rail_config: Arc<RwLock<RailConfig>>,
     anchor_config: Arc<RwLock<AnchorConfig>>,
     glider_config: Arc<RwLock<GliderConfig>>,
+    runtime_status: Arc<RwLock<ActiveRuntimeStatus>>,
     master_enabled: Arc<AtomicBool>,
     haptics_enabled: Arc<AtomicBool>,
+    panic_seq: Arc<AtomicU32>,
     stop_flag: Arc<AtomicBool>,
 ) {
     let _ = thread::Builder::new()
@@ -566,6 +1011,7 @@ fn spawn_telemetry_forwarder(
 
             let mut last_rail_telemetry = rail_engine.telemetry();
             let mut last_glider_telemetry = glider_engine.telemetry();
+            let mut last_panic_seq = panic_seq.load(Ordering::Acquire);
             let mut rail_frozen = false;
             let mut glider_frozen = false;
             let mut active_glider_apps: Vec<AppEntry> = Vec::new();
@@ -824,6 +1270,44 @@ fn spawn_telemetry_forwarder(
 
             while !stop_flag.load(Ordering::Acquire) {
                 let master_on = master_enabled.load(Ordering::Acquire);
+                let pause_state = runtime_status
+                    .try_read()
+                    .map(|g| g.pause_state.clone())
+                    .unwrap_or_default();
+
+                // Immediate emergency reset whenever panic shortcut or master toggle fires.
+                let cur_panic = panic_seq.load(Ordering::Acquire);
+                if cur_panic != last_panic_seq {
+                    last_panic_seq = cur_panic;
+                    let rc = rail_engine.force_cancel();
+                    if !rc.is_empty() {
+                        dispatch_rail_cmds(
+                            rc,
+                            &mut rail_frozen,
+                            glider_frozen,
+                            &mut last_hud_state,
+                            &mut hud_window_visible,
+                            &mut hud_hide_at,
+                        );
+                    }
+                    let gc = glider_engine.force_cancel();
+                    if !gc.is_empty() {
+                        dispatch_glider_cmds(
+                            gc,
+                            &mut glider_engine,
+                            &mut glider_frozen,
+                            rail_frozen,
+                            &mut active_glider_apps,
+                            &mut glider_tick_seq,
+                            &mut glider_window_visible,
+                            &mut glider_hide_at,
+                        );
+                    }
+                    anchor_engine.reset();
+                    rail_frozen = false;
+                    glider_frozen = false;
+                    os.set_cursor_frozen(false);
+                }
 
                 if last_dims_check.elapsed() >= Duration::from_secs(1) {
                     last_dims_check = Instant::now();
@@ -837,8 +1321,19 @@ fn spawn_telemetry_forwarder(
                 let z_cfg = zone_config.try_read().map(|g| *g).unwrap_or_default();
 
                 if let Ok(mut cfg) = rail_config.try_read().map(|g| *g) {
-                    cfg.enabled = cfg.enabled && master_on;
+                    cfg.enabled = cfg.enabled && master_on && !pause_state.rails_paused;
                     if cfg != rail_engine.config() {
+                        if !cfg.enabled {
+                            let cancel = rail_engine.force_cancel();
+                            dispatch_rail_cmds(
+                                cancel,
+                                &mut rail_frozen,
+                                glider_frozen,
+                                &mut last_hud_state,
+                                &mut hud_window_visible,
+                                &mut hud_hide_at,
+                            );
+                        }
                         let cmds = rail_engine.set_config(cfg);
                         dispatch_rail_cmds(
                             cmds,
@@ -852,15 +1347,31 @@ fn spawn_telemetry_forwarder(
                 }
 
                 if let Ok(mut acfg) = anchor_config.try_read().map(|g| *g) {
-                    acfg.enabled = acfg.enabled && master_on;
+                    acfg.enabled = acfg.enabled && master_on && !pause_state.anchor_paused;
                     if acfg != anchor_engine.config() {
+                        if !acfg.enabled {
+                            anchor_engine.reset();
+                        }
                         anchor_engine.set_config(acfg);
                     }
                 }
 
                 if let Ok(mut gcfg) = glider_config.try_read().map(|g| *g) {
-                    gcfg.enabled = gcfg.enabled && master_on;
+                    gcfg.enabled = gcfg.enabled && master_on && !pause_state.glider_paused;
                     if gcfg != glider_engine.config() {
+                        if !gcfg.enabled {
+                            let cancel = glider_engine.force_cancel();
+                            dispatch_glider_cmds(
+                                cancel,
+                                &mut glider_engine,
+                                &mut glider_frozen,
+                                rail_frozen,
+                                &mut active_glider_apps,
+                                &mut glider_tick_seq,
+                                &mut glider_window_visible,
+                                &mut glider_hide_at,
+                            );
+                        }
                         let cmds = glider_engine.set_config(gcfg);
                         dispatch_glider_cmds(
                             cmds,
@@ -981,7 +1492,6 @@ fn spawn_telemetry_forwarder(
                     let r_was_busy =
                         matches!(r_eng.telemetry().phase, RailPhase::Armed | RailPhase::Active);
 
-                    // 1. Bottom App Glider (suppressed only while an Edge Rail owns the touch).
                     let g_cmds = g_eng.process_frame(f, r_was_busy, btn_down, cached_dims, &z_cfg);
                     if !g_cmds.is_empty() {
                         dispatch_glider_cmds(
@@ -998,7 +1508,6 @@ fn spawn_telemetry_forwarder(
                     let g_tel = g_eng.telemetry();
                     let g_busy = g_eng.is_busy();
 
-                    // 2. Edge Slide Bars (suppressed while App Glider owns the touch).
                     if !g_busy {
                         let prev_phase = r_eng.telemetry().phase;
                         r_eng.sync_rail_value(RailKind::Brightness, scalars.brightness());
@@ -1031,10 +1540,10 @@ fn spawn_telemetry_forwarder(
                         emit_glider_telemetry(g_tel, active_apps);
                     }
 
-                    // 3. Absolute Anchor -> Relative Glide (strictly yields to both Rails and Glider).
                     let r_tel = r_eng.telemetry();
                     let r_busy = matches!(r_tel.phase, RailPhase::Armed | RailPhase::Active);
-                    let a_cmds = a_eng.process_frame(f, r_busy || g_busy, btn_down, cached_dims, &z_cfg);
+                    let a_cmds =
+                        a_eng.process_frame(f, r_busy || g_busy, btn_down, cached_dims, &z_cfg);
                     if !a_cmds.is_empty() {
                         dispatch_anchor_cmds(
                             a_cmds,
@@ -1109,20 +1618,96 @@ fn spawn_telemetry_forwarder(
         });
 }
 
+fn handle_tray_menu(app: &tauri::AppHandle, id: &str) {
+    match id {
+        tray::MENU_OPEN_ID => tray::show_and_focus_main(app),
+        tray::MENU_PAUSE_ID => toggle_master_and_notify(app, false),
+        tray::MENU_RAILS_ID => {
+            if let Some(state) = app.try_state::<AppState>() {
+                let mut next = state.rail_config.read().map(|g| *g).unwrap_or_default();
+                next.enabled = !next.enabled;
+                if let Ok(mut g) = state.rail_config.write() {
+                    *g = next;
+                }
+                if let Ok(mut s) = state.settings.write() {
+                    s.rail_config = next;
+                }
+                if !next.enabled {
+                    state.os.set_cursor_frozen(false);
+                }
+                persist_settings(&state);
+                sync_tray_and_emit(app, &state);
+            }
+        }
+        tray::MENU_ANCHOR_ID => {
+            if let Some(state) = app.try_state::<AppState>() {
+                let mut next = state.anchor_config.read().map(|g| *g).unwrap_or_default();
+                next.enabled = !next.enabled;
+                if let Ok(mut g) = state.anchor_config.write() {
+                    *g = next;
+                }
+                if let Ok(mut s) = state.settings.write() {
+                    s.anchor_config = next;
+                }
+                persist_settings(&state);
+                sync_tray_and_emit(app, &state);
+            }
+        }
+        tray::MENU_GLIDER_ID => {
+            if let Some(state) = app.try_state::<AppState>() {
+                let mut next = state.glider_config.read().map(|g| *g).unwrap_or_default();
+                next.enabled = !next.enabled;
+                if let Ok(mut g) = state.glider_config.write() {
+                    *g = next;
+                }
+                if let Ok(mut s) = state.settings.write() {
+                    s.glider_config = next;
+                }
+                if !next.enabled {
+                    state.os.set_cursor_frozen(false);
+                }
+                persist_settings(&state);
+                sync_tray_and_emit(app, &state);
+            }
+        }
+        tray::MENU_QUIT_ID => {
+            if let Some(state) = app.try_state::<AppState>() {
+                state.quit_requested.store(true, Ordering::Release);
+                state.stop_flag.store(true, Ordering::Release);
+                state.os.set_cursor_frozen(false);
+            }
+            app.exit(0);
+        }
+        _ => {}
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let initial_zone_config = ZoneConfig::default();
-    let shared_zone_config = Arc::new(RwLock::new(initial_zone_config));
-    let shared_rail_config = Arc::new(RwLock::new(RailConfig::default()));
-    let shared_anchor_config = Arc::new(RwLock::new(AnchorConfig::default()));
-    let shared_glider_config = Arc::new(RwLock::new(GliderConfig::default()));
-    let master_enabled = Arc::new(AtomicBool::new(true));
-    let haptics_enabled = Arc::new(AtomicBool::new(true));
+    let default_settings = GlideSettings::default();
+    let shared_settings = Arc::new(RwLock::new(default_settings.clone()));
+    let shared_zone_config = Arc::new(RwLock::new(default_settings.zone_config));
+    let shared_rail_config = Arc::new(RwLock::new(default_settings.rail_config));
+    let shared_anchor_config = Arc::new(RwLock::new(default_settings.anchor_config));
+    let shared_glider_config = Arc::new(RwLock::new(default_settings.glider_config));
+    let shared_exclusion_config = Arc::new(RwLock::new(default_settings.exclusion_config));
+    let runtime_status = Arc::new(RwLock::new(ActiveRuntimeStatus {
+        foreground_app: None,
+        pause_state: EffectivePauseState::default(),
+        master_enabled: default_settings.master_enabled,
+        panic_shortcut_error: None,
+    }));
+    let master_enabled = Arc::new(AtomicBool::new(default_settings.master_enabled));
+    let haptics_enabled = Arc::new(AtomicBool::new(default_settings.haptics_enabled));
+    let minimize_to_tray_on_close =
+        Arc::new(AtomicBool::new(default_settings.minimize_to_tray_on_close));
+    let quit_requested = Arc::new(AtomicBool::new(false));
+    let panic_seq = Arc::new(AtomicU32::new(0));
     let preview_seq = Arc::new(AtomicU32::new(0));
     let stop_flag = Arc::new(AtomicBool::new(false));
     let scalars = Arc::new(SharedScalars::new(0.5, 0.5));
 
-    let backend = create_platform_backend(initial_zone_config);
+    let backend = create_platform_backend(default_settings.zone_config);
     let os = create_os_controller();
     let os_tx = spawn_os_worker(Arc::clone(&os), Arc::clone(&scalars));
 
@@ -1138,19 +1723,109 @@ pub fn run() {
         backend: Mutex::new(backend),
         os: Arc::clone(&os),
         os_tx: os_tx.clone(),
+        settings_path: Mutex::new(None),
+        settings: Arc::clone(&shared_settings),
         zone_config: Arc::clone(&shared_zone_config),
         rail_config: Arc::clone(&shared_rail_config),
         anchor_config: Arc::clone(&shared_anchor_config),
         glider_config: Arc::clone(&shared_glider_config),
+        exclusion_config: Arc::clone(&shared_exclusion_config),
+        runtime_status: Arc::clone(&runtime_status),
+        tray: Mutex::new(None),
         master_enabled: Arc::clone(&master_enabled),
         haptics_enabled: Arc::clone(&haptics_enabled),
+        minimize_to_tray_on_close: Arc::clone(&minimize_to_tray_on_close),
+        quit_requested: Arc::clone(&quit_requested),
+        panic_seq: Arc::clone(&panic_seq),
         preview_seq,
         stop_flag: Arc::clone(&stop_flag),
+        panic_shortcut_error: Mutex::new(None),
     };
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_and_focus_main(app);
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            None,
+        ))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        toggle_master_and_notify(app, true);
+                    }
+                })
+                .build(),
+        )
         .manage(state)
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    let state = window.app_handle().state::<AppState>();
+                    let quit = state.quit_requested.load(Ordering::Acquire);
+                    let hide_to_tray = state.minimize_to_tray_on_close.load(Ordering::Acquire);
+                    if !quit && hide_to_tray {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    } else {
+                        state.quit_requested.store(true, Ordering::Release);
+                    }
+                }
+            }
+        })
         .setup(|app| {
+            let state = app.state::<AppState>();
+
+            // 1. Load & hydrate persisted settings.json BEFORE starting the touch loop.
+            let loaded = match settings_store::settings_path(app.handle()) {
+                Ok(path) => {
+                    let cfg = settings_store::load_settings(&path);
+                    if let Ok(mut p) = state.settings_path.lock() {
+                        *p = Some(path);
+                    }
+                    cfg
+                }
+                Err(err) => {
+                    eprintln!("glide: settings path unavailable: {err}");
+                    GlideSettings::default()
+                }
+            };
+
+            if let Ok(mut g) = state.settings.write() {
+                *g = loaded.clone();
+            }
+            if let Ok(mut g) = state.zone_config.write() {
+                *g = loaded.zone_config;
+            }
+            if let Ok(mut g) = state.rail_config.write() {
+                *g = loaded.rail_config;
+            }
+            if let Ok(mut g) = state.anchor_config.write() {
+                *g = loaded.anchor_config;
+            }
+            if let Ok(mut g) = state.glider_config.write() {
+                *g = loaded.glider_config;
+            }
+            if let Ok(mut g) = state.exclusion_config.write() {
+                *g = loaded.exclusion_config.clone();
+            }
+            state
+                .master_enabled
+                .store(loaded.master_enabled, Ordering::Release);
+            state
+                .haptics_enabled
+                .store(loaded.haptics_enabled, Ordering::Release);
+            state
+                .minimize_to_tray_on_close
+                .store(loaded.minimize_to_tray_on_close, Ordering::Release);
+
+            if let Ok(mut rt) = state.runtime_status.write() {
+                rt.master_enabled = loaded.master_enabled;
+            }
+
+            // 2. Configure native windows.
             if let Some(window) = app.get_webview_window("main") {
                 configure_macos_main_webview(&window);
             }
@@ -1161,9 +1836,61 @@ pub fn run() {
                 configure_overlay_window(&glider, 780.0, 124.0, GLIDER_BOTTOM_MARGIN_PX, 101);
             }
 
+            // 3. Setup menu bar / system tray daemon icon.
+            match tray::setup_tray(
+                app.handle(),
+                loaded.master_enabled,
+                loaded.rail_config.enabled,
+                loaded.anchor_config.enabled,
+                loaded.glider_config.enabled,
+                handle_tray_menu,
+            ) {
+                Ok(handles) => {
+                    if let Ok(mut slot) = state.tray.lock() {
+                        *slot = Some(handles);
+                    }
+                }
+                Err(err) => eprintln!("glide: failed to create tray icon: {err}"),
+            }
+
+            // 4. Register global emergency panic shortcut gracefully.
+            let shortcut_str = if loaded.panic_shortcut.trim().is_empty() {
+                DEFAULT_PANIC_SHORTCUT
+            } else {
+                loaded.panic_shortcut.as_str()
+            };
+            match Shortcut::from_str(shortcut_str) {
+                Ok(sc) => {
+                    if let Err(err) = app.global_shortcut().register(sc) {
+                        let msg = format!("Shortcut {shortcut_str} unavailable: {err}");
+                        eprintln!("glide: {msg}");
+                        if let Ok(mut slot) = state.panic_shortcut_error.lock() {
+                            *slot = Some(msg);
+                        }
+                    }
+                }
+                Err(err) => {
+                    let msg = format!("Invalid shortcut {shortcut_str}: {err}");
+                    eprintln!("glide: {msg}");
+                    if let Ok(mut slot) = state.panic_shortcut_error.lock() {
+                        *slot = Some(msg);
+                    }
+                }
+            }
+
+            // 5. Start foreground app exclusion watcher (250 ms polling off touch thread).
+            spawn_foreground_watcher(
+                app.handle().clone(),
+                Arc::clone(&state.os),
+                Arc::clone(&state.exclusion_config),
+                Arc::clone(&state.runtime_status),
+                Arc::clone(&state.stop_flag),
+            );
+
+            // 6. Start multitouch backend with hydrated zone config.
             let (sink, rx) = create_frame_channel(CHANNEL_CAPACITY);
-            let state = app.state::<AppState>();
             if let Ok(mut backend) = state.backend.lock() {
+                backend.update_zone_config(loaded.zone_config);
                 if let Err(err) = backend.start(sink) {
                     eprintln!("glide: backend start error: {err}");
                 }
@@ -1179,14 +1906,23 @@ pub fn run() {
                 Arc::clone(&state.rail_config),
                 Arc::clone(&state.anchor_config),
                 Arc::clone(&state.glider_config),
+                Arc::clone(&state.runtime_status),
                 Arc::clone(&state.master_enabled),
                 Arc::clone(&state.haptics_enabled),
+                Arc::clone(&state.panic_seq),
                 Arc::clone(&state.stop_flag),
             );
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_device_info,
+            get_all_settings,
+            get_active_pause_state,
+            update_exclusion_config,
+            update_system_prefs,
+            reset_all_settings,
+            export_settings_json,
+            import_settings_json,
             get_zone_config,
             update_zone_config,
             get_rail_config,
@@ -1207,8 +1943,24 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Glide application");
 
-    app.run(|app_handle, event| {
-        if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
+    app.run(|app_handle, event| match event {
+        RunEvent::ExitRequested { api, code, .. } => {
+            let state = app_handle.state::<AppState>();
+            let quit = state.quit_requested.load(Ordering::Acquire);
+            let hide_to_tray = state.minimize_to_tray_on_close.load(Ordering::Acquire);
+            if !quit && code.is_none() && hide_to_tray {
+                api.prevent_exit();
+                return;
+            }
+            state.stop_flag.store(true, Ordering::Release);
+            state.os.set_cursor_frozen(false);
+            let _ = state.os_tx.try_send(OsJob::Shutdown);
+            state.os.shutdown();
+            if let Ok(mut backend) = state.backend.lock() {
+                backend.stop();
+            };
+        }
+        RunEvent::Exit => {
             let state = app_handle.state::<AppState>();
             state.stop_flag.store(true, Ordering::Release);
             state.os.set_cursor_frozen(false);
@@ -1218,5 +1970,6 @@ pub fn run() {
                 backend.stop();
             };
         }
+        _ => {}
     });
 }

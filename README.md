@@ -44,6 +44,7 @@ Try all three mechanics directly in the browser on the **[Live Interactive Demo]
 | **Anchor -> Relative Glide Cursor** | Touching an outer corner quadrant teleports the pointer to the matching region of the active display (`Continuous` inset or `4 Corners` snap) and hands off to native OS relative gliding on the next frame with zero post-warp freeze. | `55%` neutral relative center, `450 ms` lift cooldown (rapid re-touches stay relative), `35 ms` confirm delay, `150 ms` staggered 2-finger undo, and mouse-button-down drag suppression. |
 | **Bottom Taskbar / App Glider** | Sliding horizontally along the centered bottom strip (`12 mm` height) opens a solid floating switcher with cached `64x64` OS app icons. Release to activate the highlighted app. | `16 mm` bottom-left and bottom-right palm corner guards, `3.5 mm` horizontal gate (`1.5x` ratio), item selection hysteresis, upward pull (`>= 22 mm`) to cancel, and instant 2nd-finger abort. |
 | **125 Hz Telemetry Studio** | Live canvas visualizer renders exact physical millimeter coordinates, contact ellipse sizes, palm-rejection flags, rail locks, and anchor warp ripples via `requestAnimationFrame` with zero React re-renders per HID packet. | Bounded drop-oldest channel (`capacity 4`) keeps OS input threads completely non-blocking. 5 solid opaque themes (`OLED`, `Dark`, `Dusk`, `Light`, `System`) with G2 continuous squircles (`smoothing = 0.6`). |
+| **Background Daemon & Exclusions** | Menu bar / system tray icon with close-to-tray, single-instance guard, atomic `settings.json` persistence, launch at login, and per-app / fullscreen exclusion rules (`Rails`, `Anchor`, `Glider`). | Global emergency panic shortcut (`Cmd+Shift+Opt+G` / `Ctrl+Shift+Alt+G`) immediately pauses Glide and releases any cursor freeze with a solid HUD confirmation pill. |
 
 ## Multiplatform Architecture
 
@@ -99,7 +100,7 @@ npm run tauri dev
 ### Useful Verification Commands
 
 ```bash
-cargo test -p glide-engine                                # 26 OS-agnostic unit tests
+cargo test -p glide-engine                                # 32 OS-agnostic unit tests
 cargo test -p glide-platform-mac probe_live_running_apps -- --ignored --nocapture
 cargo check --workspace
 npm run build
@@ -112,7 +113,7 @@ npm run build
 - **Phase 2 — Edge Slide Bars (Complete):** Direction-gated Brightness, Volume, and Timeline rails, `CGEventTap` cursor freeze, floating HUD pill, Taptic haptics, and procedural WebAudio ticks.
 - **Phase 3 — Anchor -> Glide Cursor (Complete):** Solid opaque 5-theme UI polish, `ContinuousInset` and `4 Corners` cursor teleport with `0 ms` post-warp handoff, `450 ms` lift cooldown, and `150 ms` 2-finger undo.
 - **Phase 4 — Bottom App Glider (Complete):** `ZoneId::BottomGlider` with `16 mm` palm corner guards, hysteresis, upward cancel-hover, cached `64x64` OS icons, and floating solid dock pill.
-- **Phase 5 — Daily-Driver Polish (Planned):** Menu bar / system tray daemon mode, launch-at-login, per-app exclusion rules, multi-tab preferences, and signed installers.
+- **Phase 5 — Daily-Driver Daemon & Packaging (Complete):** Menu bar / system tray daemon with close-to-tray and single-instance lock, atomic `settings.json` persistence with backup/restore, per-app and fullscreen exclusion rules, global panic pause shortcut (`Cmd+Shift+Opt+G` / `Ctrl+Shift+Alt+G`), launch at login, and tagged multiplatform release workflow (`.dmg` + `.msi`/`.exe`).
 
 ## License
 

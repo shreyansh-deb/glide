@@ -12,7 +12,7 @@ mod macos {
     use std::thread::{self, JoinHandle};
     use std::time::{Duration, Instant};
 
-    use glide_engine::{AppEntry, OsController, PermissionStatus, RailKind};
+    use glide_engine::{AppEntry, ForegroundAppInfo, OsController, PermissionStatus, RailKind};
 
     use crate::apps::macos::MacAppManager;
 
@@ -739,6 +739,10 @@ mod macos {
             self.app_manager.activate_app(pid)
         }
 
+        fn foreground_app(&self) -> Option<ForegroundAppInfo> {
+            self.app_manager.foreground_app()
+        }
+
         fn warp_cursor(
             &self,
             target_x_norm: f32,
@@ -859,7 +863,7 @@ pub use macos::MacOsController;
 mod stub {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use glide_engine::{AppEntry, OsController, PermissionStatus, RailKind};
+    use glide_engine::{AppEntry, ForegroundAppInfo, OsController, PermissionStatus, RailKind};
 
     #[derive(Default)]
     pub struct MacOsController {
@@ -901,6 +905,9 @@ mod stub {
         fn prewarm_app_icons(&self) {}
         fn activate_app(&self, _pid: u32) -> Result<(), String> {
             Ok(())
+        }
+        fn foreground_app(&self) -> Option<ForegroundAppInfo> {
+            None
         }
         fn warp_cursor(&self, _x: f32, _y: f32, _inset: f32, _save: bool) {}
         fn undo_last_warp(&self) {}

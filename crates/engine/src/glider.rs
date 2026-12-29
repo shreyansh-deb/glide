@@ -9,6 +9,7 @@ const HYSTERESIS_FRACTION: f32 = 0.025;
 
 /// Configuration for the centered bottom App Glider switcher bar.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct GliderConfig {
     pub enabled: bool,
     pub decision_distance_mm: f32,
@@ -464,6 +465,17 @@ impl GliderEngine {
             InternalState::Disarmed => {}
         }
 
+        cmds
+    }
+
+    /// Immediately cancels any active/armed glider lock and resets back to Idle.
+    pub fn force_cancel(&mut self) -> Vec<GliderCommand> {
+        let mut cmds = Vec::new();
+        if self.cursor_frozen || matches!(self.state, InternalState::Active { .. }) {
+            self.cancel_to_idle(&mut cmds);
+        } else {
+            self.state = InternalState::Idle;
+        }
         cmds
     }
 

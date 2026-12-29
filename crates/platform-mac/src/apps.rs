@@ -38,12 +38,18 @@ pub mod macos {
     use std::ptr::null_mut;
     use std::sync::Mutex;
 
-    use glide_engine::AppEntry;
+    use glide_engine::{AppEntry, ForegroundAppInfo};
 
     use super::base64_encode;
 
     type Id = *mut c_void;
     type Sel = *mut c_void;
+    type CFTypeRef = *const c_void;
+    type CFArrayRef = *const c_void;
+    type CFDictionaryRef = *const c_void;
+    type CFNumberRef = *const c_void;
+    type CFStringRef = *const c_void;
+    type CFIndex = isize;
     type CGImageRef = *mut c_void;
     type CGContextRef = *mut c_void;
     type CGColorSpaceRef = *mut c_void;
@@ -75,12 +81,43 @@ pub mod macos {
     const K_CG_IMAGE_ALPHA_PREMULTIPLIED_LAST: u32 = 1;
     const K_CG_BITMAP_BYTE_ORDER_32_BIG: u32 = 4 << 12;
     const ICON_PX: usize = 64;
+    const K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY: u32 = 1 << 0;
+    const K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS: u32 = 1 << 4;
+    const K_CF_NUMBER_SINT32_TYPE: isize = 3;
+    const K_CF_NUMBER_SINT64_TYPE: isize = 4;
 
     #[link(name = "AppKit", kind = "framework")]
     extern "C" {}
 
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFArrayGetCount(the_array: CFArrayRef) -> CFIndex;
+        fn CFArrayGetValueAtIndex(the_array: CFArrayRef, idx: CFIndex) -> *const c_void;
+        fn CFDictionaryGetValue(the_dict: CFDictionaryRef, key: *const c_void) -> *const c_void;
+        fn CFNumberGetValue(number: CFNumberRef, the_type: isize, value_ptr: *mut c_void) -> bool;
+        fn CFRelease(cf: CFTypeRef);
+    }
+
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
+        static kCGWindowOwnerPID: CFStringRef;
+        static kCGWindowLayer: CFStringRef;
+        static kCGWindowBounds: CFStringRef;
+
+        fn CGWindowListCopyWindowInfo(option: u32, relative_to_window: u32) -> CFArrayRef;
+        fn CGRectMakeWithDictionaryRepresentation(
+            dict: CFDictionaryRef,
+            rect: *mut CGRect,
+        ) -> bool;
+        fn CGMainDisplayID() -> u32;
+        fn CGGetDisplaysWithRect(
+            rect: CGRect,
+            max_displays: u32,
+            displays: *mut u32,
+            matching_display_count: *mut u32,
+        ) -> i32;
+        fn CGDisplayBounds(display: u32) -> CGRect;
+
         fn CGColorSpaceCreateDeviceRGB() -> CGColorSpaceRef;
         fn CGColorSpaceRelease(space: CGColorSpaceRef);
         fn CGBitmapContextCreate(
@@ -287,6 +324,82 @@ pub mod macos {
         result
     }
 
+    /// Returns `true` when `target_pid` owns an on-screen layer-0 window matching display bounds.
+    unsafe fn is_pid_fullscreen(target_pid: i32) -> bool {
+        let list = CGWindowListCopyWindowInfo(
+            K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY | K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS,
+            0,
+        );
+        if list.is_null() {
+            return false;
+        }
+        let mut matched = false;
+        let count = CFArrayGetCount(list);
+        for i in 0..count {
+            let dict = CFArrayGetValueAtIndex(list, i) as CFDictionaryRef;
+            if dict.is_null() {
+                continue;
+            }
+            let pid_num = CFDictionaryGetValue(dict, kCGWindowOwnerPID as *const c_void) as CFNumberRef;
+            if pid_num.is_null() {
+                continue;
+            }
+            let mut win_pid: i32 = 0;
+            if !CFNumberGetValue(
+                pid_num,
+                K_CF_NUMBER_SINT32_TYPE,
+                (&mut win_pid as *mut i32) as *mut c_void,
+            ) || win_pid != target_pid
+            {
+                continue;
+            }
+
+            let layer_num = CFDictionaryGetValue(dict, kCGWindowLayer as *const c_void) as CFNumberRef;
+            if !layer_num.is_null() {
+                let mut layer: i64 = 0;
+                if CFNumberGetValue(
+                    layer_num,
+                    K_CF_NUMBER_SINT64_TYPE,
+                    (&mut layer as *mut i64) as *mut c_void,
+                ) && layer != 0
+                {
+                    continue;
+                }
+            }
+
+            let bounds_dict =
+                CFDictionaryGetValue(dict, kCGWindowBounds as *const c_void) as CFDictionaryRef;
+            if bounds_dict.is_null() {
+                continue;
+            }
+            let mut rect = CGRect::default();
+            if !CGRectMakeWithDictionaryRepresentation(bounds_dict, &mut rect) {
+                continue;
+            }
+            if rect.size.width < 200.0 || rect.size.height < 200.0 {
+                continue;
+            }
+
+            let mut display_id = CGMainDisplayID();
+            let mut hit: u32 = 0;
+            let mut hit_count: u32 = 0;
+            if CGGetDisplaysWithRect(rect, 1, &mut hit, &mut hit_count) == 0 && hit_count > 0 {
+                display_id = hit;
+            }
+            let db = CGDisplayBounds(display_id);
+            if (rect.origin.x - db.origin.x).abs() <= 4.0
+                && (rect.origin.y - db.origin.y).abs() <= 4.0
+                && (rect.size.width - db.size.width).abs() <= 4.0
+                && (rect.size.height - db.size.height).abs() <= 4.0
+            {
+                matched = true;
+                break;
+            }
+        }
+        CFRelease(list as CFTypeRef);
+        matched
+    }
+
     /// Thread-safe running app enumerator and cached `64×64` PNG icon provider.
     #[derive(Default)]
     pub struct MacAppManager {
@@ -381,6 +494,48 @@ pub mod macos {
 
         pub fn prewarm_icons(&self) {
             let _ = self.list_running_apps();
+        }
+
+        pub fn foreground_app(&self) -> Option<ForegroundAppInfo> {
+            unsafe {
+                let pool = objc_autoreleasePoolPush();
+                let result = (|| {
+                    let ws_cls = objc_getClass(b"NSWorkspace\0".as_ptr() as *const c_char);
+                    if ws_cls.is_null() {
+                        return None;
+                    }
+                    let ws = msg0_id(ws_cls, sel(b"sharedWorkspace\0"));
+                    if ws.is_null() {
+                        return None;
+                    }
+                    let app = msg0_id(ws, sel(b"frontmostApplication\0"));
+                    if app.is_null() {
+                        return None;
+                    }
+                    let pid_raw = msg0_i32(app, sel(b"processIdentifier\0"));
+                    if pid_raw <= 0 {
+                        return None;
+                    }
+                    let pid = pid_raw as u32;
+                    let localized = nsstring_to_string(msg0_id(app, sel(b"localizedName\0")));
+                    let bundle = nsstring_to_string(msg0_id(app, sel(b"bundleIdentifier\0")));
+                    let identifier = bundle
+                        .clone()
+                        .or_else(|| localized.clone())
+                        .unwrap_or_else(|| format!("pid:{pid}"));
+                    let name = localized.unwrap_or_else(|| identifier.clone());
+                    let is_fullscreen = is_pid_fullscreen(pid_raw);
+
+                    Some(ForegroundAppInfo {
+                        name,
+                        identifier,
+                        pid,
+                        is_fullscreen,
+                    })
+                })();
+                objc_autoreleasePoolPop(pool);
+                result
+            }
         }
 
         pub fn activate_app(&self, pid: u32) -> Result<(), String> {

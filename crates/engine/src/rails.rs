@@ -40,6 +40,7 @@ pub enum RailPhase {
 
 /// Millimeter-gated tuning parameters for the Edge Slide Bars.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct RailConfig {
     pub enabled: bool,
     pub brightness_enabled: bool,
@@ -379,6 +380,18 @@ impl RailEngine {
             InternalState::Disarmed => {}
         }
 
+        cmds
+    }
+
+    /// Immediately cancels any active/armed rail lock and resets back to Idle.
+    pub fn force_cancel(&mut self) -> Vec<EngineCommand> {
+        let mut cmds = Vec::new();
+        let had_hud = matches!(self.state, InternalState::Active { .. });
+        if self.cursor_frozen || had_hud {
+            self.cancel_to_idle(&mut cmds, had_hud);
+        } else {
+            self.state = InternalState::Idle;
+        }
         cmds
     }
 

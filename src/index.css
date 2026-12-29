@@ -1584,3 +1584,532 @@ html[data-theme="light"] .hud-badge-plum {
 .glider-active-dot.is-visible {
   opacity: 1;
 }
+
+/* ============================================================================
+   Phase 5 — Header View Switcher, Pause Pill, Panic HUD & System View
+   100% solid opaque surfaces across all 5 themes (zero blur/glass)
+   ============================================================================ */
+
+.header-center-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.view-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9999px;
+  background: var(--bg-pill);
+  flex-shrink: 0;
+}
+
+.view-tab-btn {
+  border: 0;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--ease-color), color var(--ease-color);
+}
+
+.view-tab-btn:hover {
+  color: var(--ink);
+}
+
+.view-tab-btn.is-active {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.view-tab-btn:focus-visible,
+.sys-link-btn:focus-visible,
+.running-app-chip:focus-visible,
+.sys-input:focus-visible,
+.sys-textarea:focus-visible,
+.sys-add-btn:focus-visible,
+.rule-chip:focus-visible,
+.rule-delete-btn:focus-visible,
+.sys-action-btn:focus-visible,
+.reset-all-btn:focus-visible,
+.inline-grant-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.header-pause-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: 9999px;
+  background: rgba(255, 92, 119, 0.18);
+  color: var(--semantic-coral);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pause-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--semantic-coral);
+  flex-shrink: 0;
+}
+
+/* Panic Toast inside solid HUD window */
+.hud-panic-surface {
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 0 12px 0 12px;
+}
+
+.hud-panic-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hud-panic-badge.is-paused {
+  background: rgba(255, 92, 119, 0.2);
+  color: var(--semantic-coral);
+}
+
+.hud-panic-badge.is-active {
+  background: rgba(36, 109, 72, 0.25);
+  color: var(--semantic-lime);
+}
+
+html[data-theme="light"] .hud-panic-badge.is-active {
+  background: rgba(36, 109, 72, 0.14);
+  color: var(--semantic-emerald);
+}
+
+/* System View Layout */
+.system-layout {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.38fr) minmax(300px, 360px);
+  gap: 16px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding-right: 2px;
+  align-items: start;
+}
+
+.system-hero-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.system-side-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sys-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 9px;
+}
+
+.sys-section-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.sys-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  padding: 5px 10px;
+  border-radius: 9999px;
+  background: var(--bg-pill);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--ease-color);
+}
+
+.sys-link-btn:hover {
+  background: var(--hover-tint);
+}
+
+.running-chips-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.sys-empty-inline {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.running-app-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  padding: 6px 11px;
+  border-radius: 9999px;
+  background: var(--bg-pill);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--ease-color), opacity 140ms ease;
+}
+
+.running-app-chip:hover:not(:disabled) {
+  background: var(--hover-tint);
+}
+
+.running-app-chip.is-added {
+  opacity: 0.62;
+  cursor: default;
+}
+
+.running-chip-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--primary);
+  font-size: 11px;
+}
+
+.running-app-chip.is-added .running-chip-action {
+  color: var(--semantic-emerald);
+}
+
+html[data-theme="oled"] .running-app-chip.is-added .running-chip-action,
+html[data-theme="dark"] .running-app-chip.is-added .running-chip-action,
+html[data-theme="dusk"] .running-app-chip.is-added .running-chip-action {
+  color: var(--semantic-lime);
+}
+
+.manual-rule-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr) auto;
+  gap: 8px;
+}
+
+.sys-input,
+.sys-textarea {
+  width: 100%;
+  border: 1px solid var(--rim-hairline);
+  border-radius: 12px;
+  padding: 8px 11px;
+  background: var(--bg-pill);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.sys-input::placeholder,
+.sys-textarea::placeholder {
+  color: var(--ink-muted);
+}
+
+.sys-textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.sys-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 0;
+  padding: 8px 14px;
+  border-radius: 9999px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 140ms ease;
+}
+
+.sys-add-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.rules-empty-box {
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--bg-pill);
+  color: var(--ink-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--bg-pill);
+}
+
+.rule-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.rule-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rule-id {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rule-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.rule-chip {
+  border: 0;
+  padding: 5px 9px;
+  border-radius: 9999px;
+  background: var(--bg-card);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--ease-color), color var(--ease-color);
+}
+
+.rule-chip.is-paused {
+  background: rgba(255, 92, 119, 0.2);
+  color: var(--semantic-coral);
+}
+
+.rule-delete-btn {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition: background-color var(--ease-color), color var(--ease-color);
+}
+
+.rule-delete-btn:hover {
+  background: rgba(255, 92, 119, 0.16);
+  color: var(--semantic-coral);
+}
+
+.panic-shortcut-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.panic-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shortcut-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: var(--bg-pill);
+  color: var(--primary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.panic-warn {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--semantic-coral);
+}
+
+.diag-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.diag-ident {
+  font-size: 11px;
+  color: var(--ink-secondary);
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta-chip.is-coral {
+  background: rgba(255, 92, 119, 0.18);
+  color: var(--semantic-coral);
+}
+
+.inline-grant-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.backup-btn-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sys-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  padding: 8px 10px;
+  border-radius: 9999px;
+  background: var(--bg-pill);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--ease-color);
+}
+
+.sys-action-btn:hover {
+  background: var(--hover-tint);
+}
+
+.import-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 10px;
+}
+
+.import-apply-btn {
+  width: 100%;
+}
+
+.reset-all-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  padding: 8px 12px;
+  border-radius: 9999px;
+  background: var(--bg-pill);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--ease-color), color var(--ease-color);
+}
+
+.reset-all-btn:hover {
+  background: var(--hover-tint);
+  color: var(--ink);
+}
+
+.reset-all-btn.is-confirm {
+  background: rgba(255, 92, 119, 0.22);
+  color: var(--semantic-coral);
+}
+
+.sys-feedback {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.sys-feedback.is-ok {
+  color: var(--semantic-emerald);
+}
+
+html[data-theme="oled"] .sys-feedback.is-ok,
+html[data-theme="dark"] .sys-feedback.is-ok,
+html[data-theme="dusk"] .sys-feedback.is-ok {
+  color: var(--semantic-lime);
+}
+
+.sys-feedback.is-err {
+  color: var(--semantic-coral);
+}
+
+@media (max-width: 960px) {
+  .system-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .manual-rule-form {
+    grid-template-columns: 1fr;
+  }
+}

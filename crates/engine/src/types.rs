@@ -57,6 +57,7 @@ impl ZoneId {
 
 /// Millimeter-based spatial zone boundaries so layout scales across trackpad sizes.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ZoneConfig {
     /// Left vertical rail width (mm), mapped to Brightness.
     pub left_rail_mm: f32,

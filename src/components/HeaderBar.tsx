@@ -1,7 +1,7 @@
 import { Monitor, Moon, Power, Sparkles, Sun, Sunset } from "lucide-react";
 import { BrandMark } from "../ui/BrandMark";
 import { G2Surface } from "../ui/G2Surface";
-import type { DeviceInfo, ThemeId } from "../types";
+import type { ActiveRuntimeStatus, AppView, DeviceInfo, ThemeId } from "../types";
 
 interface HeaderBarProps {
   deviceInfo: DeviceInfo;
@@ -12,6 +12,9 @@ interface HeaderBarProps {
   onMasterEnabledChange: (next: boolean) => void;
   theme: ThemeId;
   onThemeChange: (next: ThemeId) => void;
+  activeView: AppView;
+  onViewChange: (view: AppView) => void;
+  runtimeStatus: ActiveRuntimeStatus;
 }
 
 const THEME_ORDER: { id: ThemeId; label: string }[] = [
@@ -58,6 +61,9 @@ export function HeaderBar({
   onMasterEnabledChange,
   theme,
   onThemeChange,
+  activeView,
+  onViewChange,
+  runtimeStatus,
 }: HeaderBarProps) {
   const dims = deviceInfo.dimensions_mm;
   const currentIdx = THEME_ORDER.findIndex((t) => t.id === theme);
@@ -74,6 +80,12 @@ export function HeaderBar({
       ? `${hardwareLabel(deviceInfo)} · ${dims.width_mm.toFixed(1)} × ${dims.height_mm.toFixed(1)} mm${hz > 1 ? ` · ${Math.round(hz)} Hz` : ""}`
       : "Waiting for touch input";
 
+  const pausedLabel = !masterEnabled
+    ? "Paused"
+    : runtimeStatus.pause_state.matched_reason
+      ? runtimeStatus.pause_state.matched_reason.replace(/^Paused for /, "Paused · ")
+      : null;
+
   return (
     <header className="header-wrap">
       <G2Surface radius={22} smoothing={0.6} className="header-pill">
@@ -85,13 +97,43 @@ export function HeaderBar({
           </div>
         </div>
 
-        <div
-          className={`status-pill ${statusLive ? "is-live" : ""} ${activeCount > 0 ? "is-active" : ""}`}
-          role="status"
-          aria-live="polite"
-        >
-          <span className="status-dot" aria-hidden="true" />
-          <span className="status-label tabular">{statusText}</span>
+        <div className="header-center-group">
+          <div className="view-switcher" role="tablist" aria-label="Workspace view">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === "studio"}
+              className={`view-tab-btn ${activeView === "studio" ? "is-active" : ""}`}
+              onClick={() => onViewChange("studio")}
+            >
+              Studio
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === "system"}
+              className={`view-tab-btn ${activeView === "system" ? "is-active" : ""}`}
+              onClick={() => onViewChange("system")}
+            >
+              System
+            </button>
+          </div>
+
+          {pausedLabel ? (
+            <div className="header-pause-pill" role="status" aria-live="polite">
+              <span className="pause-dot" aria-hidden="true" />
+              <span>{pausedLabel}</span>
+            </div>
+          ) : (
+            <div
+              className={`status-pill ${statusLive ? "is-live" : ""} ${activeCount > 0 ? "is-active" : ""}`}
+              role="status"
+              aria-live="polite"
+            >
+              <span className="status-dot" aria-hidden="true" />
+              <span className="status-label tabular">{statusText}</span>
+            </div>
+          )}
         </div>
 
         <div className="header-controls">

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { tactileAudio } from "./audio/sfx";
 import { AnchorCursorCard } from "./components/AnchorCursorCard";
 import { AppGliderCard } from "./components/AppGliderCard";
@@ -8,11 +8,12 @@ import { HeaderBar } from "./components/HeaderBar";
 import { HardwareInspector } from "./components/HardwareInspector";
 import { HudPill } from "./components/HudPill";
 import { PermissionBanner } from "./components/PermissionBanner";
+import { SystemView } from "./components/SystemView";
 import { TelemetryCard } from "./components/TelemetryCard";
 import { TrackpadCanvas } from "./components/TrackpadCanvas";
 import { ZoneControlsCard } from "./components/ZoneControlsCard";
 import { useTelemetry } from "./hooks/useTelemetry";
-import type { ResolvedThemeId, ThemeId } from "./types";
+import type { AppView, ResolvedThemeId, ThemeId } from "./types";
 
 function getSystemIsDark(): boolean {
   if (typeof window === "undefined" || !window.matchMedia) return true;
@@ -29,9 +30,14 @@ function getWindowRole(): "main" | "hud" | "glider" {
 
 function MainApp() {
   const [theme, setTheme] = useState<ThemeId>("oled");
+  const [activeView, setActiveView] = useState<AppView>("studio");
   const [systemDark, setSystemDark] = useState<boolean>(getSystemIsDark);
   const [showZones, setShowZones] = useState(true);
   const [showTrails, setShowTrails] = useState(true);
+
+  const handleHydrateTheme = useCallback((next: ThemeId) => {
+    setTheme(next);
+  }, []);
 
   const {
     deviceInfo,
@@ -39,13 +45,20 @@ function MainApp() {
     railConfig,
     anchorConfig,
     gliderConfig,
+    exclusionConfig,
+    runtimeStatus,
+    runningApps,
+    runningAppCount,
     masterEnabled,
     railTelemetry,
     gliderTelemetry,
-    runningAppCount,
     permissionStatus,
     hapticsEnabled,
     audioProfile,
+    launchAtLogin,
+    minimizeToTray,
+    panicShortcut,
+    settingsHydrated,
     configError,
     anchorError,
     snapshot,
@@ -58,13 +71,19 @@ function MainApp() {
     updateRailConfig,
     updateAnchorConfig,
     updateGliderConfig,
+    updateExclusionConfig,
     previewGlider,
     setMasterEnabled,
     setHapticsEnabled,
     setAudioProfile,
+    setMinimizeToTray,
+    setLaunchAtLogin,
     requestAccessibilityPermission,
     syncThemeToHud,
-  } = useTelemetry();
+    exportSettingsJson,
+    importSettingsJson,
+    resetAllSettings,
+  } = useTelemetry(handleHydrateTheme, theme);
 
   useEffect(() => {
     const unlock = () => tactileAudio.unlock();
@@ -88,8 +107,18 @@ function MainApp() {
     const root = document.documentElement;
     root.dataset.theme = resolvedTheme;
     root.style.colorScheme = isDark ? "dark" : "light";
-    syncThemeToHud(theme);
+    syncThemeToHud(theme, false);
   }, [resolvedTheme, isDark, theme, syncThemeToHud]);
+
+  const handleUserThemeChange = useCallback(
+    (next: ThemeId) => {
+      setTheme(next);
+      if (settingsHydrated) {
+        syncThemeToHud(next, true);
+      }
+    },
+    [settingsHydrated, syncThemeToHud]
+  );
 
   return (
     <div className="app-shell">
@@ -101,7 +130,10 @@ function MainApp() {
         masterEnabled={masterEnabled}
         onMasterEnabledChange={setMasterEnabled}
         theme={theme}
-        onThemeChange={setTheme}
+        onThemeChange={handleUserThemeChange}
+        activeView={activeView}
+        onViewChange={setActiveView}
+        runtimeStatus={runtimeStatus}
       />
 
       <PermissionBanner
@@ -109,60 +141,79 @@ function MainApp() {
         onRequestGrant={requestAccessibilityPermission}
       />
 
-      <main className="studio-layout">
-        <TrackpadCanvas
-          telemetryRef={mutableRef}
-          ingestFrame={ingestFrame}
-          pushAnchorRipple={pushAnchorRipple}
-          showZones={showZones}
-          showTrails={showTrails}
-          simulatorEnabled={simulatorEnabled}
-          resolvedTheme={resolvedTheme}
-          widthMm={deviceInfo.dimensions_mm.width_mm}
-          heightMm={deviceInfo.dimensions_mm.height_mm}
+      {activeView === "system" ? (
+        <SystemView
+          exclusionConfig={exclusionConfig}
+          runtimeStatus={runtimeStatus}
+          runningApps={runningApps}
+          permissionStatus={permissionStatus}
+          minimizeToTray={minimizeToTray}
+          launchAtLogin={launchAtLogin}
+          panicShortcut={panicShortcut}
+          onExclusionConfigChange={updateExclusionConfig}
+          onMinimizeToTrayChange={setMinimizeToTray}
+          onLaunchAtLoginChange={setLaunchAtLogin}
+          onRequestAccessibility={requestAccessibilityPermission}
+          onExportJson={exportSettingsJson}
+          onImportJson={importSettingsJson}
+          onResetDefaults={resetAllSettings}
         />
-
-        <aside className="bento-column" aria-label="Telemetry and controls">
-          <TelemetryCard
-            snapshot={snapshot}
-            railTelemetry={railTelemetry}
-            gliderTelemetry={gliderTelemetry}
-          />
-          <AppGliderCard
-            gliderConfig={gliderConfig}
-            zoneConfig={zoneConfig}
-            runningAppCount={runningAppCount}
-            onGliderConfigChange={updateGliderConfig}
-            onZoneConfigChange={updateZoneConfig}
-            onPreviewGlider={previewGlider}
-          />
-          <AnchorCursorCard
-            anchorConfig={anchorConfig}
-            configError={anchorError}
-            onAnchorConfigChange={updateAnchorConfig}
-          />
-          <EdgeRailsCard
-            railConfig={railConfig}
-            onRailConfigChange={updateRailConfig}
-            hapticsEnabled={hapticsEnabled}
-            onHapticsChange={setHapticsEnabled}
-            audioProfile={audioProfile}
-            onAudioProfileChange={setAudioProfile}
-          />
-          <ZoneControlsCard
-            zoneConfig={zoneConfig}
-            configError={configError}
-            onZoneConfigChange={updateZoneConfig}
+      ) : (
+        <main className="studio-layout">
+          <TrackpadCanvas
+            telemetryRef={mutableRef}
+            ingestFrame={ingestFrame}
+            pushAnchorRipple={pushAnchorRipple}
             showZones={showZones}
-            onShowZonesChange={setShowZones}
             showTrails={showTrails}
-            onShowTrailsChange={setShowTrails}
             simulatorEnabled={simulatorEnabled}
-            onSimulatorEnabledChange={setSimulatorEnabled}
+            resolvedTheme={resolvedTheme}
+            widthMm={deviceInfo.dimensions_mm.width_mm}
+            heightMm={deviceInfo.dimensions_mm.height_mm}
           />
-          <HardwareInspector deviceInfo={deviceInfo} />
-        </aside>
-      </main>
+
+          <aside className="bento-column" aria-label="Telemetry and controls">
+            <TelemetryCard
+              snapshot={snapshot}
+              railTelemetry={railTelemetry}
+              gliderTelemetry={gliderTelemetry}
+            />
+            <AppGliderCard
+              gliderConfig={gliderConfig}
+              zoneConfig={zoneConfig}
+              runningAppCount={runningAppCount}
+              onGliderConfigChange={updateGliderConfig}
+              onZoneConfigChange={updateZoneConfig}
+              onPreviewGlider={previewGlider}
+            />
+            <AnchorCursorCard
+              anchorConfig={anchorConfig}
+              configError={anchorError}
+              onAnchorConfigChange={updateAnchorConfig}
+            />
+            <EdgeRailsCard
+              railConfig={railConfig}
+              onRailConfigChange={updateRailConfig}
+              hapticsEnabled={hapticsEnabled}
+              onHapticsChange={setHapticsEnabled}
+              audioProfile={audioProfile}
+              onAudioProfileChange={setAudioProfile}
+            />
+            <ZoneControlsCard
+              zoneConfig={zoneConfig}
+              configError={configError}
+              onZoneConfigChange={updateZoneConfig}
+              showZones={showZones}
+              onShowZonesChange={setShowZones}
+              showTrails={showTrails}
+              onShowTrailsChange={setShowTrails}
+              simulatorEnabled={simulatorEnabled}
+              onSimulatorEnabledChange={setSimulatorEnabled}
+            />
+            <HardwareInspector deviceInfo={deviceInfo} />
+          </aside>
+        </main>
+      )}
     </div>
   );
 }
