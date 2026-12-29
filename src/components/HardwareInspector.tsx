@@ -27,7 +27,7 @@ export function HardwareInspector({ deviceInfo }: HardwareInspectorProps) {
             <dd className="tabular">
               {dims.width_mm.toFixed(1)} × {dims.height_mm.toFixed(1)} mm{" "}
               <span className={`meta-chip ${dims.is_estimated ? "is-warn" : "is-good"}`}>
-                {dims.is_estimated ? "Estimated" : "Physical HID"}
+                {dims.is_estimated ? "Estimated" : "Physical"}
               </span>
             </dd>
           </div>

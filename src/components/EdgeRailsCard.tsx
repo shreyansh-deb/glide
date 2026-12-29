@@ -1,6 +1,9 @@
-import { SlidersVertical, Volume2 } from "lucide-react";
+import { SlidersVertical } from "lucide-react";
 import { G2Surface } from "../ui/G2Surface";
+import { IconHalo } from "../ui/IconHalo";
+import { MorphVolumeIcon } from "../ui/MorphIcons";
 import { OvershootToggle } from "../ui/OvershootToggle";
+import { SegmentedPill } from "../ui/SegmentedPill";
 import type { AudioProfile, RailConfig } from "../types";
 
 interface EdgeRailsCardProps {
@@ -31,27 +34,28 @@ export function EdgeRailsCard({
     onRailConfigChange({ ...railConfig, ...partial });
   };
 
+  const volPreviewLevel = audioProfile === "OFF" ? 0 : audioProfile === "GLASS" ? 0.9 : 0.48;
+
   return (
-    <G2Surface radius={22} smoothing={0.6} className="bento-card">
+    <G2Surface radius={24} smoothing={0.6} className="bento-card module-card">
       <div className="card-header">
         <div className="card-title-row">
-          <span className="icon-badge icon-teal">
-            <SlidersVertical size={15} strokeWidth={2} aria-hidden="true" />
-          </span>
+          <IconHalo tone="teal" size={38}>
+            <SlidersVertical size={16} strokeWidth={2} aria-hidden="true" />
+          </IconHalo>
           <div>
             <h2 className="card-title">Edge rails</h2>
-            <p className="card-subtitle">Direction-gated controls</p>
+            <p className="card-subtitle">Direction-gated slide bars</p>
           </div>
         </div>
-      </div>
-
-      <div className="toggles-stack">
         <OvershootToggle
-          label="Edge rails"
-          description="Master enable for slide bars and cursor freeze"
+          label=""
           checked={railConfig.enabled}
           onChange={(enabled) => patch({ enabled })}
         />
+      </div>
+
+      <div className="toggles-stack">
         <OvershootToggle
           label="Brightness (Left)"
           description="Vertical slide on left edge strip"
@@ -82,22 +86,17 @@ export function EdgeRailsCard({
 
       <div className="audio-profile-row">
         <span className="audio-profile-label">
-          <Volume2 size={13} strokeWidth={2} aria-hidden="true" />
-          Audio ticks
+          <MorphVolumeIcon level={volPreviewLevel} size={15} />
+          <span>Audio ticks</span>
         </span>
-        <div className="profile-segment" role="group" aria-label="Tactile audio tick profile">
-          {AUDIO_PROFILES.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className={`profile-btn ${audioProfile === p.id ? "is-selected" : ""}`}
-              aria-pressed={audioProfile === p.id}
-              onClick={() => onAudioProfileChange(p.id)}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedPill
+          options={AUDIO_PROFILES}
+          value={audioProfile}
+          onChange={onAudioProfileChange}
+          ariaLabel="Tactile audio tick profile"
+          size="sm"
+          fullWidth
+        />
       </div>
     </G2Surface>
   );

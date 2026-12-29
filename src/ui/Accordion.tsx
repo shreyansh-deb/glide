@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { MorphChevron } from "./MorphIcons";
 
 interface AccordionProps {
   title: string;
@@ -10,9 +10,8 @@ interface AccordionProps {
 }
 
 /**
- * Expandable accordion using a 180-degree synced Flipping Chevron and
- * Ease-Out Resize (`cubic-bezier(0.22, 1, 0.36, 1)`, 260ms).
- * Keeps button inside heading element for clean keyboard & screen reader semantics.
+ * Expandable accordion using a 180-degree synced Flipping Chevron (`MorphChevron`)
+ * and Ease-Out Resize (`cubic-bezier(0.22, 1, 0.36, 1)`, 260ms).
  */
 export function Accordion({
   title,
@@ -41,12 +40,7 @@ export function Accordion({
               {subtitle && <span className="accordion-subtitle">{subtitle}</span>}
             </span>
           </span>
-          <ChevronDown
-            size={16}
-            strokeWidth={2}
-            className="accordion-chevron"
-            aria-hidden="true"
-          />
+          <MorphChevron open={open} size={16} />
         </button>
       </h3>
       <div

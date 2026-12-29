@@ -60,6 +60,8 @@ struct DetentTickPayload {
 #[serde(rename_all = "camelCase")]
 struct ThemePayload {
     theme: String,
+    #[serde(default)]
+    accent_palette: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -447,6 +449,7 @@ fn apply_all_settings_to_state(app: &tauri::AppHandle, state: &AppState, next: G
 
     let theme_payload = ThemePayload {
         theme: clean.theme.clone(),
+        accent_palette: clean.accent_palette.clone(),
     };
     let _ = app.emit_to("hud", HUD_APPEARANCE_EVENT, &theme_payload);
     let _ = app.emit_to("hud", THEME_CHANGED_EVENT, &theme_payload);
@@ -535,6 +538,7 @@ fn update_exclusion_config(
 #[allow(clippy::too_many_arguments)]
 fn update_system_prefs(
     theme: String,
+    accent_palette: Option<String>,
     audio_profile: String,
     haptics_enabled: bool,
     minimize_to_tray_on_close: bool,
@@ -555,6 +559,9 @@ fn update_system_prefs(
             .map(|g| g.clone())
             .unwrap_or_default();
         s.theme = theme;
+        if let Some(accent) = accent_palette {
+            s.accent_palette = accent;
+        }
         s.audio_profile = audio_profile;
         s.haptics_enabled = haptics_enabled;
         s.minimize_to_tray_on_close = minimize_to_tray_on_close;
@@ -589,6 +596,7 @@ fn update_system_prefs(
 
     let payload = ThemePayload {
         theme: updated.theme,
+        accent_palette: updated.accent_palette,
     };
     let _ = app.emit_to("hud", HUD_APPEARANCE_EVENT, &payload);
     let _ = app.emit_to("hud", THEME_CHANGED_EVENT, &payload);
@@ -868,8 +876,23 @@ fn request_accessibility_permission(state: State<'_, AppState>) -> PermissionSta
 }
 
 #[tauri::command]
-fn sync_hud_appearance(app: tauri::AppHandle, theme: String) {
-    let payload = ThemePayload { theme };
+fn sync_hud_appearance(
+    app: tauri::AppHandle,
+    theme: String,
+    accent_palette: Option<String>,
+    state: State<'_, AppState>,
+) {
+    let accent = accent_palette.unwrap_or_else(|| {
+        state
+            .settings
+            .read()
+            .map(|s| s.accent_palette.clone())
+            .unwrap_or_else(|_| "orion".into())
+    });
+    let payload = ThemePayload {
+        theme,
+        accent_palette: accent,
+    };
     let _ = app.emit_to("hud", HUD_APPEARANCE_EVENT, &payload);
     let _ = app.emit_to("hud", THEME_CHANGED_EVENT, &payload);
     let _ = app.emit_to("glider", THEME_CHANGED_EVENT, &payload);

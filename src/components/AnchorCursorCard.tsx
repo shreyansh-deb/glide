@@ -1,6 +1,9 @@
 import { LocateFixed } from "lucide-react";
 import { G2Surface } from "../ui/G2Surface";
+import { IconHalo } from "../ui/IconHalo";
 import { OvershootToggle } from "../ui/OvershootToggle";
+import { SegmentedPill } from "../ui/SegmentedPill";
+import { TactileSlider } from "../ui/TactileSlider";
 import type { AnchorConfig, AnchorMappingMode } from "../types";
 
 interface AnchorCursorCardProps {
@@ -23,93 +26,60 @@ export function AnchorCursorCard({
     onAnchorConfigChange({ ...anchorConfig, ...partial });
   };
 
-  const cooldownPct = ((anchorConfig.lift_cooldown_ms - 200) / (900 - 200)) * 100;
-  const confirmPct = ((anchorConfig.confirm_delay_ms - 0) / 80) * 100;
-
   return (
-    <G2Surface radius={22} smoothing={0.6} className="bento-card">
+    <G2Surface radius={24} smoothing={0.6} className="bento-card module-card">
       <div className="card-header">
         <div className="card-title-row">
-          <span className="icon-badge icon-primary">
-            <LocateFixed size={15} strokeWidth={2} aria-hidden="true" />
-          </span>
+          <IconHalo tone="accent" size={38}>
+            <LocateFixed size={16} strokeWidth={2} aria-hidden="true" />
+          </IconHalo>
           <div>
             <h2 className="card-title">Anchor cursor</h2>
             <p className="card-subtitle">Teleport then glide relatively</p>
           </div>
         </div>
+        <OvershootToggle
+          label=""
+          checked={anchorConfig.enabled}
+          onChange={(enabled) => patch({ enabled })}
+        />
       </div>
-
-      <OvershootToggle
-        label="Anchor cursor"
-        description="Jump to outer quadrant on fresh touchdown"
-        checked={anchorConfig.enabled}
-        onChange={(enabled) => patch({ enabled })}
-      />
 
       <div className="mapping-row">
         <span className="mapping-label">Mapping mode</span>
-        <div className="mapping-segment" role="group" aria-label="Anchor mapping mode">
-          {MAPPING_MODES.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className={`mapping-btn ${anchorConfig.mapping_mode === m.id ? "is-selected" : ""}`}
-              aria-pressed={anchorConfig.mapping_mode === m.id}
-              onClick={() => patch({ mapping_mode: m.id })}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedPill
+          options={MAPPING_MODES}
+          value={anchorConfig.mapping_mode}
+          onChange={(mapping_mode) => patch({ mapping_mode })}
+          ariaLabel="Anchor mapping mode"
+          size="sm"
+          fullWidth
+        />
       </div>
 
       <div className="sliders-stack">
-        <div className="slider-row">
-          <div className="slider-label-line">
-            <label htmlFor="anchor-cooldown-ms" className="slider-label">
-              Lift cooldown
-            </label>
-            <span className="slider-value tabular">
-              {anchorConfig.lift_cooldown_ms} ms
-            </span>
-          </div>
-          <input
-            id="anchor-cooldown-ms"
-            type="range"
-            min={200}
-            max={900}
-            step={10}
-            value={anchorConfig.lift_cooldown_ms}
-            style={{ ["--slider-pct" as string]: `${cooldownPct}%` }}
-            onChange={(e) => patch({ lift_cooldown_ms: parseInt(e.target.value, 10) })}
-            className="glide-slider"
-          />
-          <span className="slider-hint">Brief re-touches stay relative</span>
-        </div>
-
-        <div className="slider-row">
-          <div className="slider-label-line">
-            <label htmlFor="anchor-confirm-ms" className="slider-label">
-              Confirm delay
-            </label>
-            <span className="slider-value tabular">
-              {anchorConfig.confirm_delay_ms} ms
-            </span>
-          </div>
-          <input
-            id="anchor-confirm-ms"
-            type="range"
-            min={0}
-            max={80}
-            step={5}
-            value={anchorConfig.confirm_delay_ms}
-            style={{ ["--slider-pct" as string]: `${confirmPct}%` }}
-            onChange={(e) => patch({ confirm_delay_ms: parseInt(e.target.value, 10) })}
-            className="glide-slider"
-          />
-          <span className="slider-hint">Prevents 2-finger scroll misfires</span>
-        </div>
+        <TactileSlider
+          label="Lift cooldown"
+          value={anchorConfig.lift_cooldown_ms}
+          min={200}
+          max={900}
+          step={10}
+          tickCount={5}
+          formatValue={(v) => `${Math.round(v)} ms`}
+          hint="Brief re-touches stay relative"
+          onChange={(lift_cooldown_ms) => patch({ lift_cooldown_ms })}
+        />
+        <TactileSlider
+          label="Confirm delay"
+          value={anchorConfig.confirm_delay_ms}
+          min={0}
+          max={80}
+          step={5}
+          tickCount={5}
+          formatValue={(v) => `${Math.round(v)} ms`}
+          hint="Prevents 2-finger scroll misfires"
+          onChange={(confirm_delay_ms) => patch({ confirm_delay_ms })}
+        />
       </div>
 
       {configError && (

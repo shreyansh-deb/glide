@@ -1,7 +1,14 @@
-import { Monitor, Moon, Power, Sparkles, Sun, Sunset } from "lucide-react";
+import { Monitor, Moon, Sparkles, Sun, Sunset } from "lucide-react";
 import { BrandMark } from "../ui/BrandMark";
 import { G2Surface } from "../ui/G2Surface";
+import { MorphPlayPause } from "../ui/MorphIcons";
+import { SegmentedPill } from "../ui/SegmentedPill";
 import type { ActiveRuntimeStatus, AppView, DeviceInfo, ThemeId } from "../types";
+
+const VIEW_OPTIONS: { id: AppView; label: string }[] = [
+  { id: "studio", label: "Studio" },
+  { id: "system", label: "System" },
+];
 
 interface HeaderBarProps {
   deviceInfo: DeviceInfo;
@@ -98,26 +105,14 @@ export function HeaderBar({
         </div>
 
         <div className="header-center-group">
-          <div className="view-switcher" role="tablist" aria-label="Workspace view">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeView === "studio"}
-              className={`view-tab-btn ${activeView === "studio" ? "is-active" : ""}`}
-              onClick={() => onViewChange("studio")}
-            >
-              Studio
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeView === "system"}
-              className={`view-tab-btn ${activeView === "system" ? "is-active" : ""}`}
-              onClick={() => onViewChange("system")}
-            >
-              System
-            </button>
-          </div>
+          <SegmentedPill
+            options={VIEW_OPTIONS}
+            value={activeView}
+            onChange={onViewChange}
+            ariaLabel="Workspace view"
+            role="tablist"
+            size="sm"
+          />
 
           {pausedLabel ? (
             <div className="header-pause-pill" role="status" aria-live="polite">
@@ -139,12 +134,12 @@ export function HeaderBar({
         <div className="header-controls">
           <button
             type="button"
-            className={`master-pill-btn ${masterEnabled ? "is-on" : "is-paused"}`}
+            className={`master-pill-btn tactile-press ${masterEnabled ? "is-on" : "is-paused"}`}
             aria-pressed={masterEnabled}
             onClick={() => onMasterEnabledChange(!masterEnabled)}
             title={masterEnabled ? "Pause Glide controls" : "Resume Glide controls"}
           >
-            <Power size={13} strokeWidth={2.2} aria-hidden="true" />
+            <MorphPlayPause paused={!masterEnabled} size={13} />
             <span>{masterEnabled ? "Active" : "Paused"}</span>
           </button>
 

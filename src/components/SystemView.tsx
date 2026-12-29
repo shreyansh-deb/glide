@@ -5,6 +5,7 @@ import {
   Download,
   Gamepad2,
   Keyboard,
+  Palette,
   Plus,
   RotateCcw,
   ShieldCheck,
@@ -13,9 +14,12 @@ import {
   Upload,
 } from "lucide-react";
 import { G2Surface } from "../ui/G2Surface";
+import { IconHalo, ScallopedSwatch } from "../ui/IconHalo";
 import { OvershootToggle } from "../ui/OvershootToggle";
 import {
+  ACCENT_PALETTES,
   PRESET_GAMING_RULES,
+  type AccentPaletteId,
   type ActiveRuntimeStatus,
   type AppEntry,
   type AppExclusionRule,
@@ -31,6 +35,9 @@ interface SystemViewProps {
   minimizeToTray: boolean;
   launchAtLogin: boolean;
   panicShortcut: string;
+  accentPalette: AccentPaletteId;
+  isLightTheme: boolean;
+  onAccentPaletteChange: (next: AccentPaletteId) => void;
   onExclusionConfigChange: (next: ExclusionConfig) => void;
   onMinimizeToTrayChange: (next: boolean) => void;
   onLaunchAtLoginChange: (next: boolean) => void;
@@ -38,6 +45,7 @@ interface SystemViewProps {
   onExportJson: () => Promise<string>;
   onImportJson: (json: string) => Promise<void>;
   onResetDefaults: () => Promise<void>;
+  onToast: (message: string, tone?: "ok" | "info" | "warn") => void;
 }
 
 function cleanAppIdentifier(entry: AppEntry, fg: ActiveRuntimeStatus["foreground_app"]): string {
@@ -55,7 +63,8 @@ function cleanAppIdentifier(entry: AppEntry, fg: ActiveRuntimeStatus["foreground
 }
 
 function formatShortcutLabel(shortcut: string, platform: string): string {
-  const isMac = platform.toLowerCase().includes("mac") ||
+  const isMac =
+    platform.toLowerCase().includes("mac") ||
     (typeof navigator !== "undefined" && navigator.platform.toLowerCase().includes("mac"));
   const tokens = shortcut.split("+").map((t) => t.trim());
   return tokens
@@ -76,6 +85,9 @@ export function SystemView({
   minimizeToTray,
   launchAtLogin,
   panicShortcut,
+  accentPalette,
+  isLightTheme,
+  onAccentPaletteChange,
   onExclusionConfigChange,
   onMinimizeToTrayChange,
   onLaunchAtLoginChange,
@@ -83,13 +95,12 @@ export function SystemView({
   onExportJson,
   onImportJson,
   onResetDefaults,
+  onToast,
 }: SystemViewProps) {
   const [customId, setCustomId] = useState("");
   const [customName, setCustomName] = useState("");
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState("");
-  const [backupMessage, setBackupMessage] = useState<string | null>(null);
-  const [backupError, setBackupError] = useState<string | null>(null);
   const [copiedBackup, setCopiedBackup] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -115,16 +126,24 @@ export function SystemView({
       ...exclusionConfig,
       rules: [...exclusionConfig.rules, rule],
     });
+    onToast(`Added exclusion for ${cleanName}`, "ok");
   };
 
   const addPresets = () => {
     const merged = [...exclusionConfig.rules];
+    let added = 0;
     for (const preset of PRESET_GAMING_RULES) {
       if (!existingIds.has(preset.identifier.toLowerCase())) {
         merged.push(preset);
+        added++;
       }
     }
+    if (added === 0) {
+      onToast("Gaming presets are already added", "info");
+      return;
+    }
     onExclusionConfigChange({ ...exclusionConfig, rules: merged });
+    onToast(`Added ${added} gaming preset ${added === 1 ? "rule" : "rules"}`, "ok");
   };
 
   const toggleRuleField = (
@@ -139,11 +158,12 @@ export function SystemView({
     });
   };
 
-  const removeRule = (id: string) => {
+  const removeRule = (id: string, name: string) => {
     onExclusionConfigChange({
       ...exclusionConfig,
       rules: exclusionConfig.rules.filter((r) => r.id !== id),
     });
+    onToast(`Removed rule for ${name}`, "info");
   };
 
   const handleManualAdd = (e: React.FormEvent) => {
@@ -155,36 +175,29 @@ export function SystemView({
   };
 
   const handleCopyBackup = async () => {
-    setBackupError(null);
     try {
       const json = await onExportJson();
       await navigator.clipboard.writeText(json);
       setCopiedBackup(true);
-      setBackupMessage("Copied JSON backup to clipboard");
-      window.setTimeout(() => {
-        setCopiedBackup(false);
-        setBackupMessage(null);
-      }, 2200);
+      onToast("JSON backup copied to clipboard", "ok");
+      window.setTimeout(() => setCopiedBackup(false), 1800);
     } catch {
-      setBackupError("Could not copy settings JSON to clipboard.");
+      onToast("Could not copy settings JSON", "warn");
     }
   };
 
   const handleImportSubmit = async () => {
-    setBackupError(null);
-    setBackupMessage(null);
     if (!importText.trim()) {
-      setBackupError("Paste a Glide settings JSON snapshot first.");
+      onToast("Paste a settings JSON snapshot first", "warn");
       return;
     }
     try {
       await onImportJson(importText);
       setImportText("");
       setImportOpen(false);
-      setBackupMessage("Settings imported and saved");
-      window.setTimeout(() => setBackupMessage(null), 2400);
+      onToast("Settings imported and saved", "ok");
     } catch (err) {
-      setBackupError(typeof err === "string" ? err : "Invalid settings JSON.");
+      onToast(typeof err === "string" ? err : "Invalid settings JSON", "warn");
     }
   };
 
@@ -195,13 +208,11 @@ export function SystemView({
       return;
     }
     setConfirmReset(false);
-    setBackupError(null);
     try {
       await onResetDefaults();
-      setBackupMessage("Restored default settings");
-      window.setTimeout(() => setBackupMessage(null), 2200);
+      onToast("Defaults restored", "ok");
     } catch {
-      setBackupError("Failed to reset defaults.");
+      onToast("Failed to reset defaults", "warn");
     }
   };
 
@@ -216,12 +227,12 @@ export function SystemView({
   return (
     <main className="system-layout" aria-label="System daemon and exclusion settings">
       {/* Hero Card — Per-App Exclusions */}
-      <G2Surface radius={26} smoothing={0.6} className="bento-card system-hero-card">
+      <G2Surface radius={26} smoothing={0.6} className="bento-card system-card">
         <div className="card-header">
           <div className="card-title-row">
-            <span className="icon-badge icon-primary">
-              <Gamepad2 size={16} strokeWidth={2} aria-hidden="true" />
-            </span>
+            <IconHalo tone="accent" size={40}>
+              <Gamepad2 size={17} strokeWidth={2} aria-hidden="true" />
+            </IconHalo>
             <div>
               <h2 className="card-title">Per-app exclusions</h2>
               <p className="card-subtitle">
@@ -249,12 +260,11 @@ export function SystemView({
 
         <div className="toggle-divider" />
 
-        {/* Live Running App Quick-Add Strip */}
         <div className="sys-section-head">
           <span className="sys-section-label">Running apps quick-add</span>
           <button
             type="button"
-            className="sys-link-btn"
+            className="sys-link-btn tactile-press"
             onClick={addPresets}
             title="Add starter rules for Minecraft, Valorant, CS2, and Blender"
           >
@@ -276,9 +286,13 @@ export function SystemView({
                   key={app.id}
                   type="button"
                   disabled={added}
-                  className={`running-app-chip ${added ? "is-added" : ""}`}
+                  className={`running-app-chip tactile-press ${added ? "is-added" : ""}`}
                   onClick={() => addRule(cleanName, ident)}
-                  title={added ? `${cleanName} already excluded` : `Exclude ${cleanName} (${ident})`}
+                  title={
+                    added
+                      ? `${cleanName} already excluded`
+                      : `Exclude ${cleanName} (${ident})`
+                  }
                 >
                   <span className="running-chip-name">{cleanName}</span>
                   <span className="running-chip-action">
@@ -295,7 +309,6 @@ export function SystemView({
           )}
         </div>
 
-        {/* Manual Bundle ID / .exe Form */}
         <form className="manual-rule-form" onSubmit={handleManualAdd}>
           <input
             type="text"
@@ -313,13 +326,12 @@ export function SystemView({
             placeholder="Display name"
             aria-label="Optional app display name"
           />
-          <button type="submit" className="sys-add-btn" disabled={!customId.trim()}>
+          <button type="submit" className="sys-add-btn tactile-press" disabled={!customId.trim()}>
             <Plus size={14} strokeWidth={2.2} aria-hidden="true" />
             <span>Add</span>
           </button>
         </form>
 
-        {/* Active Rules List */}
         <div className="toggle-divider" />
         <div className="sys-section-head">
           <span className="sys-section-label">Active exclusion rules</span>
@@ -331,7 +343,7 @@ export function SystemView({
 
         {exclusionConfig.rules.length === 0 ? (
           <div className="rules-empty-box">
-            No app rules yet. Click any running app chip above or enter a bundle ID / executable name.
+            No app rules yet. Click any running app chip above or enter a bundle ID or executable name.
           </div>
         ) : (
           <div className="rules-list">
@@ -346,7 +358,7 @@ export function SystemView({
                   <button
                     type="button"
                     aria-pressed={rule.pause_rails}
-                    className={`rule-chip ${rule.pause_rails ? "is-paused" : ""}`}
+                    className={`rule-chip tactile-press ${rule.pause_rails ? "is-paused" : ""}`}
                     onClick={() => toggleRuleField(rule.id, "pause_rails")}
                   >
                     Rails
@@ -354,7 +366,7 @@ export function SystemView({
                   <button
                     type="button"
                     aria-pressed={rule.pause_anchor}
-                    className={`rule-chip ${rule.pause_anchor ? "is-paused" : ""}`}
+                    className={`rule-chip tactile-press ${rule.pause_anchor ? "is-paused" : ""}`}
                     onClick={() => toggleRuleField(rule.id, "pause_anchor")}
                   >
                     Anchor
@@ -362,15 +374,15 @@ export function SystemView({
                   <button
                     type="button"
                     aria-pressed={rule.pause_glider}
-                    className={`rule-chip ${rule.pause_glider ? "is-paused" : ""}`}
+                    className={`rule-chip tactile-press ${rule.pause_glider ? "is-paused" : ""}`}
                     onClick={() => toggleRuleField(rule.id, "pause_glider")}
                   >
                     Glider
                   </button>
                   <button
                     type="button"
-                    className="rule-delete-btn"
-                    onClick={() => removeRule(rule.id)}
+                    className="rule-delete-btn tactile-press"
+                    onClick={() => removeRule(rule.id, rule.app_name)}
                     aria-label={`Remove exclusion rule for ${rule.app_name}`}
                     title={`Remove ${rule.app_name}`}
                   >
@@ -383,15 +395,42 @@ export function SystemView({
         )}
       </G2Surface>
 
-      {/* Right Column — Daemon & Backup */}
+      {/* Right Column — Accent Palette, Daemon & Backup */}
       <div className="system-side-stack">
-        {/* Background & Daemon Card */}
-        <G2Surface radius={26} smoothing={0.6} className="bento-card">
+        {/* Accent Palette Swatch Card */}
+        <G2Surface radius={26} smoothing={0.6} className="bento-card system-card">
           <div className="card-header">
             <div className="card-title-row">
-              <span className="icon-badge icon-teal">
-                <Keyboard size={16} strokeWidth={2} aria-hidden="true" />
-              </span>
+              <IconHalo tone="plum" size={40}>
+                <Palette size={17} strokeWidth={2} aria-hidden="true" />
+              </IconHalo>
+              <div>
+                <h2 className="card-title">Accent palette</h2>
+                <p className="card-subtitle">Applied across Studio, HUD, and App Glider</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="accent-swatch-grid" role="group" aria-label="Accent color palette">
+            {ACCENT_PALETTES.map((p) => (
+              <ScallopedSwatch
+                key={p.id}
+                label={p.label}
+                color={isLightTheme ? p.lightSwatch : p.darkSwatch}
+                selected={accentPalette === p.id}
+                onClick={() => onAccentPaletteChange(p.id)}
+              />
+            ))}
+          </div>
+        </G2Surface>
+
+        {/* Background & Daemon Card */}
+        <G2Surface radius={26} smoothing={0.6} className="bento-card system-card">
+          <div className="card-header">
+            <div className="card-title-row">
+              <IconHalo tone="teal" size={40}>
+                <Keyboard size={17} strokeWidth={2} aria-hidden="true" />
+              </IconHalo>
               <div>
                 <h2 className="card-title">Background &amp; daemon</h2>
                 <p className="card-subtitle">Tray residency, login startup, panic key</p>
@@ -433,12 +472,12 @@ export function SystemView({
         </G2Surface>
 
         {/* Backup & Diagnostics Card */}
-        <G2Surface radius={26} smoothing={0.6} className="bento-card">
+        <G2Surface radius={26} smoothing={0.6} className="bento-card system-card">
           <div className="card-header">
             <div className="card-title-row">
-              <span className="icon-badge icon-lime">
-                <ShieldCheck size={16} strokeWidth={2} aria-hidden="true" />
-              </span>
+              <IconHalo tone="lime" size={40}>
+                <ShieldCheck size={17} strokeWidth={2} aria-hidden="true" />
+              </IconHalo>
               <div>
                 <h2 className="card-title">Backup &amp; diagnostics</h2>
                 <p className="card-subtitle">Live foreground state and JSON snapshots</p>
@@ -483,7 +522,7 @@ export function SystemView({
                   ) : (
                     <button
                       type="button"
-                      className="inline-grant-btn"
+                      className="inline-grant-btn tactile-press"
                       onClick={onRequestAccessibility}
                     >
                       <ShieldOff size={12} strokeWidth={2} aria-hidden="true" />
@@ -498,22 +537,23 @@ export function SystemView({
           <div className="toggle-divider" />
 
           <div className="backup-btn-grid">
-            <button type="button" className="sys-action-btn" onClick={() => void handleCopyBackup()}>
+            <button
+              type="button"
+              className="sys-action-btn tactile-press"
+              onClick={() => void handleCopyBackup()}
+            >
               {copiedBackup ? (
                 <Check size={13} strokeWidth={2.2} aria-hidden="true" />
               ) : (
                 <Copy size={13} strokeWidth={2} aria-hidden="true" />
               )}
-              <span>{copiedBackup ? "Copied" : "Copy JSON backup"}</span>
+              <span>{copiedBackup ? "Copied" : "Copy backup"}</span>
             </button>
 
             <button
               type="button"
-              className="sys-action-btn"
-              onClick={() => {
-                setImportOpen((v) => !v);
-                setBackupError(null);
-              }}
+              className="sys-action-btn tactile-press"
+              onClick={() => setImportOpen((v) => !v)}
             >
               <Upload size={13} strokeWidth={2} aria-hidden="true" />
               <span>Import JSON</span>
@@ -532,7 +572,7 @@ export function SystemView({
               />
               <button
                 type="button"
-                className="sys-add-btn import-apply-btn"
+                className="sys-add-btn import-apply-btn tactile-press"
                 onClick={() => void handleImportSubmit()}
               >
                 <Download size={13} strokeWidth={2} aria-hidden="true" />
@@ -543,15 +583,12 @@ export function SystemView({
 
           <button
             type="button"
-            className={`reset-all-btn ${confirmReset ? "is-confirm" : ""}`}
+            className={`reset-all-btn tactile-press ${confirmReset ? "is-confirm" : ""}`}
             onClick={() => void handleResetClick()}
           >
             <RotateCcw size={13} strokeWidth={2} aria-hidden="true" />
             <span>{confirmReset ? "Confirm reset all defaults" : "Reset all defaults"}</span>
           </button>
-
-          {backupMessage && <p className="sys-feedback is-ok">{backupMessage}</p>}
-          {backupError && <p className="sys-feedback is-err">{backupError}</p>}
         </G2Surface>
       </div>
     </main>

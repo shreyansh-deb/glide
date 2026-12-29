@@ -1,17 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import {
-  FastForward,
-  PauseCircle,
-  PlayCircle,
-  Rewind,
-  Sun,
-  Volume2,
-  VolumeX,
-} from "lucide-react";
+import { FastForward, PauseCircle, PlayCircle, Rewind, Sun } from "lucide-react";
 import { G2Surface } from "../ui/G2Surface";
+import { MorphVolumeIcon } from "../ui/MorphIcons";
 import {
   ANCHOR_SHORT_LABELS,
+  type AccentPaletteId,
   type AnchorEventPayload,
   type HudState,
   type ResolvedThemeId,
@@ -28,6 +22,7 @@ const PANIC_HOLD_MS = 900;
 
 interface AppearancePayload {
   theme: ThemeId;
+  accentPalette?: AccentPaletteId;
 }
 
 interface PanicToastPayload {
@@ -43,6 +38,8 @@ const INITIAL_HUD: HudState = {
   steps: 0,
   detentSeq: 0,
 };
+
+const DETENT_TICKS = [10, 20, 30, 40, 50, 60, 70, 80, 90];
 
 function resolveTheme(theme: ThemeId): ResolvedThemeId {
   if (theme !== "system") return theme;
@@ -65,6 +62,7 @@ export function HudPill() {
     const root = document.documentElement;
     root.dataset.window = "hud";
     if (!root.dataset.theme) root.dataset.theme = "oled";
+    if (!root.dataset.accent) root.dataset.accent = "orion";
 
     const clearTimer = () => {
       if (hideTimerRef.current !== null) {
@@ -80,6 +78,9 @@ export function HudPill() {
       const resolved = resolveTheme(event.payload.theme);
       root.dataset.theme = resolved;
       root.style.colorScheme = resolved === "light" ? "light" : "dark";
+      if (event.payload.accentPalette) {
+        root.dataset.accent = event.payload.accentPalette;
+      }
     }).then((fn) => {
       if (cancelled) fn();
       else unlisteners.push(fn);
@@ -162,9 +163,7 @@ export function HudPill() {
             <span className={`hud-label ${panicToast.paused ? "is-undone" : ""}`}>
               {panicToast.paused ? "Glide paused" : "Glide active"}
             </span>
-            <span
-              className={`hud-glide-chip ${panicToast.paused ? "is-undone" : ""}`}
-            >
+            <span className={`hud-glide-chip ${panicToast.paused ? "is-undone" : ""}`}>
               {panicToast.paused ? "Lock off" : "Live"}
             </span>
           </G2Surface>
@@ -209,9 +208,7 @@ export function HudPill() {
               />
             </svg>
 
-            <span className={`hud-label ${anchorEv.undone ? "is-undone" : ""}`}>
-              {label}
-            </span>
+            <span className={`hud-label ${anchorEv.undone ? "is-undone" : ""}`}>{label}</span>
 
             <span className={`hud-glide-chip ${anchorEv.undone ? "is-undone" : ""}`}>
               {anchorEv.undone ? "Undo" : "Glide"}
@@ -222,7 +219,8 @@ export function HudPill() {
     );
   }
 
-  const pct = Math.round(Math.min(Math.max(hud.valueNorm, 0), 1) * 100);
+  const clampedNorm = Math.min(Math.max(hud.valueNorm, 0), 1);
+  const pct = Math.round(clampedNorm * 100);
   const isMuted = hud.rail === "Volume" && pct === 0;
   const scrubSeconds = hud.steps * 5;
 
@@ -258,12 +256,7 @@ export function HudPill() {
         <G2Surface radius={36} smoothing={0.6} className="hud-pill-surface">
           <div className={`hud-icon-badge ${badgeClass}`}>
             {hud.rail === "Brightness" && <Sun size={18} strokeWidth={2.2} aria-hidden="true" />}
-            {hud.rail === "Volume" &&
-              (isMuted ? (
-                <VolumeX size={18} strokeWidth={2.2} aria-hidden="true" />
-              ) : (
-                <Volume2 size={18} strokeWidth={2.2} aria-hidden="true" />
-              ))}
+            {hud.rail === "Volume" && <MorphVolumeIcon level={clampedNorm} size={18} />}
             {hud.rail === "Timeline" &&
               (hud.steps < 0 ? (
                 <Rewind size={18} strokeWidth={2.2} aria-hidden="true" />
@@ -274,7 +267,7 @@ export function HudPill() {
 
           <div className="hud-middle">
             <span className="hud-label">{hud.label}</span>
-            <div className="hud-track" aria-hidden="true">
+            <div className="hud-track hud-track-sculpted" aria-hidden="true">
               {hud.rail === "Timeline" ? (
                 <>
                   <span className="hud-track-center-tick" />
@@ -290,10 +283,25 @@ export function HudPill() {
                   />
                 </>
               ) : (
-                <span
-                  className={`hud-track-fill ${fillClass}`}
-                  style={{ transform: `scaleX(${Math.min(Math.max(hud.valueNorm, 0), 1)})` }}
-                />
+                <>
+                  {DETENT_TICKS.map((t) => (
+                    <span
+                      key={t}
+                      className="hud-detent-tick"
+                      style={{ left: `${t}%` }}
+                    />
+                  ))}
+                  <span
+                    className={`hud-track-fill ${fillClass}`}
+                    style={{ transform: `scaleX(${clampedNorm})` }}
+                  />
+                  {clampedNorm > 0.04 && (
+                    <span
+                      className="hud-track-tip"
+                      style={{ left: `${clampedNorm * 100}%` }}
+                    />
+                  )}
+                </>
               )}
             </div>
           </div>

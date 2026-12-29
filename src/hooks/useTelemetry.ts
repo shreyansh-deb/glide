@@ -9,6 +9,7 @@ import {
   DEFAULT_GLIDER_CONFIG,
   DEFAULT_RAIL_CONFIG,
   DEFAULT_ZONE_CONFIG,
+  type AccentPaletteId,
   type ActiveRuntimeStatus,
   type AnchorConfig,
   type AnchorEventPayload,
@@ -102,6 +103,14 @@ function parseThemeId(raw: string): ThemeId {
   return "oled";
 }
 
+function parseAccentPalette(raw: string): AccentPaletteId {
+  const lower = raw.trim().toLowerCase();
+  if (lower === "ocean" || lower === "forest" || lower === "sunset" || lower === "rose") {
+    return lower;
+  }
+  return "orion";
+}
+
 const EMPTY_FRAME: TouchFrame = {
   timestamp_ms: 0,
   scan_time: 0,
@@ -150,7 +159,12 @@ const DEFAULT_PERMISSION: PermissionStatus = {
   platform: "web-preview",
 };
 
-export function useTelemetry(onHydrateTheme: (theme: ThemeId) => void, currentTheme: ThemeId) {
+export function useTelemetry(
+  onHydrateTheme: (theme: ThemeId) => void,
+  onHydrateAccent: (accent: AccentPaletteId) => void,
+  currentTheme: ThemeId,
+  currentAccent: AccentPaletteId
+) {
   const [deviceInfo, setDeviceInfo] = useState<DeviceInfo>(BROWSER_FALLBACK_DEVICE);
   const [zoneConfig, setZoneConfig] = useState<ZoneConfig>(DEFAULT_ZONE_CONFIG);
   const [railConfig, setRailConfig] = useState<RailConfig>(DEFAULT_RAIL_CONFIG);
@@ -208,6 +222,7 @@ export function useTelemetry(onHydrateTheme: (theme: ThemeId) => void, currentTh
 
   const prefsRef = useRef({
     theme: currentTheme,
+    accentPalette: currentAccent,
     audioProfile: "DROPLET" as AudioProfile,
     hapticsEnabled: true,
     minimizeToTray: true,
@@ -217,6 +232,10 @@ export function useTelemetry(onHydrateTheme: (theme: ThemeId) => void, currentTh
   useEffect(() => {
     prefsRef.current.theme = currentTheme;
   }, [currentTheme]);
+
+  useEffect(() => {
+    prefsRef.current.accentPalette = currentAccent;
+  }, [currentAccent]);
 
   const applyHydratedSettings = useCallback(
     (s: GlideSettings) => {
@@ -238,19 +257,23 @@ export function useTelemetry(onHydrateTheme: (theme: ThemeId) => void, currentTh
       const theme = parseThemeId(s.theme);
       onHydrateTheme(theme);
 
+      const accent = parseAccentPalette(s.accent_palette || "orion");
+      onHydrateAccent(accent);
+
       mutableRef.current.zoneConfig = s.zone_config;
       mutableRef.current.anchorConfig = s.anchor_config;
       mutableRef.current.masterEnabled = s.master_enabled;
 
       prefsRef.current = {
         theme,
+        accentPalette: accent,
         audioProfile: audio,
         hapticsEnabled: s.haptics_enabled,
         minimizeToTray: s.minimize_to_tray_on_close,
         launchAtLogin: s.launch_at_login,
       };
     },
-    [onHydrateTheme]
+    [onHydrateTheme, onHydrateAccent]
   );
 
   const pushAnchorRipple = useCallback((ev: AnchorEventPayload) => {
@@ -494,6 +517,7 @@ export function useTelemetry(onHydrateTheme: (theme: ThemeId) => void, currentTh
       if (!isTauriRuntime() || !settingsHydrated) return;
       void invoke("update_system_prefs", {
         theme: merged.theme,
+        accentPalette: merged.accentPalette,
         audioProfile: merged.audioProfile.toLowerCase(),
         hapticsEnabled: merged.hapticsEnabled,
         minimizeToTrayOnClose: merged.minimizeToTray,
@@ -627,11 +651,11 @@ export function useTelemetry(onHydrateTheme: (theme: ThemeId) => void, currentTh
   }, []);
 
   const syncThemeToHud = useCallback(
-    (theme: ThemeId, shouldPersist = false) => {
+    (theme: ThemeId, accentPalette: AccentPaletteId, shouldPersist = false) => {
       if (!isTauriRuntime()) return;
-      void invoke("sync_hud_appearance", { theme }).catch(() => {});
+      void invoke("sync_hud_appearance", { theme, accentPalette }).catch(() => {});
       if (shouldPersist) {
-        persistSystemPrefs({ theme });
+        persistSystemPrefs({ theme, accentPalette });
       }
     },
     [persistSystemPrefs]
@@ -651,6 +675,7 @@ export function useTelemetry(onHydrateTheme: (theme: ThemeId) => void, currentTh
           audio_profile: audioProfile.toLowerCase(),
           haptics_enabled: hapticsEnabled,
           theme: currentTheme,
+          accent_palette: currentAccent,
           launch_at_login: launchAtLogin,
           minimize_to_tray_on_close: minimizeToTray,
           panic_shortcut: panicShortcut,
@@ -670,6 +695,7 @@ export function useTelemetry(onHydrateTheme: (theme: ThemeId) => void, currentTh
     audioProfile,
     hapticsEnabled,
     currentTheme,
+    currentAccent,
     launchAtLogin,
     minimizeToTray,
     panicShortcut,
@@ -701,11 +727,12 @@ export function useTelemetry(onHydrateTheme: (theme: ThemeId) => void, currentTh
       setLaunchAtLoginState(false);
       setMinimizeToTrayState(true);
       onHydrateTheme("oled");
+      onHydrateAccent("orion");
       return;
     }
     const defaults = await invoke<GlideSettings>("reset_all_settings");
     applyHydratedSettings(defaults);
-  }, [applyHydratedSettings, onHydrateTheme]);
+  }, [applyHydratedSettings, onHydrateTheme, onHydrateAccent]);
 
   return {
     deviceInfo,

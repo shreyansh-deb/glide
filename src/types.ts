@@ -151,7 +151,24 @@ export interface DeviceInfo {
 
 export type ThemeId = "oled" | "dark" | "dusk" | "light" | "system";
 export type ResolvedThemeId = "oled" | "dark" | "dusk" | "light";
+export type AccentPaletteId = "orion" | "ocean" | "forest" | "sunset" | "rose";
 export type AppView = "studio" | "system";
+export type StudioModule = "layout" | "rails" | "anchor" | "glider";
+
+export interface AccentPaletteMeta {
+  id: AccentPaletteId;
+  label: string;
+  darkSwatch: string;
+  lightSwatch: string;
+}
+
+export const ACCENT_PALETTES: AccentPaletteMeta[] = [
+  { id: "orion", label: "Orion", darkSwatch: "#B4B8FF", lightSwatch: "#4347C7" },
+  { id: "ocean", label: "Ocean", darkSwatch: "#7CC6FE", lightSwatch: "#1D63B8" },
+  { id: "forest", label: "Forest", darkSwatch: "#78D696", lightSwatch: "#1B7A4B" },
+  { id: "sunset", label: "Sunset", darkSwatch: "#F4A582", lightSwatch: "#C4532A" },
+  { id: "rose", label: "Rose", darkSwatch: "#F7B8CC", lightSwatch: "#B53564" },
+];
 
 export interface ForegroundAppInfo {
   name: string;
@@ -200,6 +217,7 @@ export interface GlideSettings {
   audio_profile: string;
   haptics_enabled: boolean;
   theme: string;
+  accent_palette: string;
   launch_at_login: boolean;
   minimize_to_tray_on_close: boolean;
   panic_shortcut: string;

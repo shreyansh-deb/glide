@@ -11,6 +11,7 @@ pub const DEFAULT_PANIC_SHORTCUT: &str = "CommandOrControl+Shift+Alt+G";
 
 const VALID_AUDIO_PROFILES: [&str; 4] = ["off", "droplet", "wood", "glass"];
 const VALID_THEMES: [&str; 5] = ["oled", "dark", "dusk", "light", "system"];
+const VALID_ACCENT_PALETTES: [&str; 5] = ["orion", "ocean", "forest", "sunset", "rose"];
 
 /// Versioned persistent configuration stored atomically in `settings.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -26,6 +27,7 @@ pub struct GlideSettings {
     pub audio_profile: String,
     pub haptics_enabled: bool,
     pub theme: String,
+    pub accent_palette: String,
     pub launch_at_login: bool,
     pub minimize_to_tray_on_close: bool,
     pub panic_shortcut: String,
@@ -44,6 +46,7 @@ impl Default for GlideSettings {
             audio_profile: "droplet".into(),
             haptics_enabled: true,
             theme: "oled".into(),
+            accent_palette: "orion".into(),
             launch_at_login: false,
             minimize_to_tray_on_close: true,
             panic_shortcut: DEFAULT_PANIC_SHORTCUT.into(),
@@ -168,6 +171,13 @@ impl GlideSettings {
             "oled".into()
         };
 
+        let accent = self.accent_palette.trim().to_ascii_lowercase();
+        self.accent_palette = if VALID_ACCENT_PALETTES.contains(&accent.as_str()) {
+            accent
+        } else {
+            "orion".into()
+        };
+
         if self.panic_shortcut.trim().is_empty() {
             self.panic_shortcut = DEFAULT_PANIC_SHORTCUT.into();
         } else {
@@ -208,6 +218,7 @@ mod tests {
         s.glider_config.cancel_upward_mm = 200.0;
         s.audio_profile = "BASS_BOOST".into();
         s.theme = "neon_cyber".into();
+        s.accent_palette = "ultraviolet".into();
         s.panic_shortcut = "   ".into();
 
         let clean = s.sanitized();
@@ -220,6 +231,7 @@ mod tests {
         assert_eq!(clean.glider_config.cancel_upward_mm, 60.0);
         assert_eq!(clean.audio_profile, "droplet");
         assert_eq!(clean.theme, "oled");
+        assert_eq!(clean.accent_palette, "orion");
         assert_eq!(clean.panic_shortcut, DEFAULT_PANIC_SHORTCUT);
     }
 }

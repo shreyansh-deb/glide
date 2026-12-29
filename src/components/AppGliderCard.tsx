@@ -1,6 +1,8 @@
 import { AppWindow, Eye } from "lucide-react";
 import { G2Surface } from "../ui/G2Surface";
+import { IconHalo } from "../ui/IconHalo";
 import { OvershootToggle } from "../ui/OvershootToggle";
+import { TactileSlider } from "../ui/TactileSlider";
 import type { GliderConfig, ZoneConfig } from "../types";
 
 interface AppGliderCardProps {
@@ -20,88 +22,55 @@ export function AppGliderCard({
   onZoneConfigChange,
   onPreviewGlider,
 }: AppGliderCardProps) {
-  const heightPct = ((zoneConfig.bottom_safe_mm - 8) / (20 - 8)) * 100;
-  const guardPct = ((zoneConfig.bottom_corner_guard_mm - 10) / (28 - 10)) * 100;
-
   return (
-    <G2Surface radius={22} smoothing={0.6} className="bento-card">
+    <G2Surface radius={24} smoothing={0.6} className="bento-card module-card">
       <div className="card-header">
         <div className="card-title-row">
-          <span className="icon-badge icon-bronze">
-            <AppWindow size={15} strokeWidth={2} aria-hidden="true" />
-          </span>
+          <IconHalo tone="bronze" size={38}>
+            <AppWindow size={16} strokeWidth={2} aria-hidden="true" />
+          </IconHalo>
           <div>
             <h2 className="card-title">App glider</h2>
-            <p className="card-subtitle">Bottom taskbar switcher</p>
+            <p className="card-subtitle">
+              Bottom taskbar switcher ·{" "}
+              <span className="tabular">
+                {runningAppCount} {runningAppCount === 1 ? "app" : "apps"}
+              </span>
+            </p>
           </div>
         </div>
-
-        <span className="app-count-pill tabular">
-          {runningAppCount} {runningAppCount === 1 ? "app" : "apps"}
-        </span>
+        <OvershootToggle
+          label=""
+          checked={gliderConfig.enabled}
+          onChange={(enabled) => onGliderConfigChange({ ...gliderConfig, enabled })}
+        />
       </div>
 
-      <OvershootToggle
-        label="App glider"
-        description="Slide horizontally along bottom center strip"
-        checked={gliderConfig.enabled}
-        onChange={(enabled) => onGliderConfigChange({ ...gliderConfig, enabled })}
-      />
-
-      <div className="sliders-stack glider-sliders">
-        <div className="slider-row">
-          <div className="slider-label-line">
-            <label htmlFor="glider-height-mm" className="slider-label">
-              Glider height
-            </label>
-            <span className="slider-value tabular">
-              {zoneConfig.bottom_safe_mm.toFixed(1)} mm
-            </span>
-          </div>
-          <input
-            id="glider-height-mm"
-            type="range"
-            min={8}
-            max={20}
-            step={0.5}
-            value={Math.min(Math.max(zoneConfig.bottom_safe_mm, 8), 20)}
-            style={{ ["--slider-pct" as string]: `${Math.min(Math.max(heightPct, 0), 100)}%` }}
-            onChange={(e) =>
-              onZoneConfigChange({
-                ...zoneConfig,
-                bottom_safe_mm: parseFloat(e.target.value),
-              })
-            }
-            className="glide-slider"
-          />
-        </div>
-
-        <div className="slider-row">
-          <div className="slider-label-line">
-            <label htmlFor="glider-corner-guard-mm" className="slider-label">
-              Corner guard
-            </label>
-            <span className="slider-value tabular">
-              {zoneConfig.bottom_corner_guard_mm.toFixed(1)} mm
-            </span>
-          </div>
-          <input
-            id="glider-corner-guard-mm"
-            type="range"
-            min={10}
-            max={28}
-            step={0.5}
-            value={Math.min(Math.max(zoneConfig.bottom_corner_guard_mm, 10), 28)}
-            style={{ ["--slider-pct" as string]: `${Math.min(Math.max(guardPct, 0), 100)}%` }}
-            onChange={(e) =>
-              onZoneConfigChange({
-                ...zoneConfig,
-                bottom_corner_guard_mm: parseFloat(e.target.value),
-              })
-            }
-            className="glide-slider"
-          />
-        </div>
+      <div className="sliders-stack">
+        <TactileSlider
+          label="Glider height"
+          value={Math.min(Math.max(zoneConfig.bottom_safe_mm, 8), 20)}
+          min={8}
+          max={20}
+          step={0.5}
+          tickCount={5}
+          formatValue={(v) => `${v.toFixed(1)} mm`}
+          hint="Bottom strip thickness"
+          onChange={(bottom_safe_mm) => onZoneConfigChange({ ...zoneConfig, bottom_safe_mm })}
+        />
+        <TactileSlider
+          label="Corner guard"
+          value={Math.min(Math.max(zoneConfig.bottom_corner_guard_mm, 10), 28)}
+          min={10}
+          max={28}
+          step={0.5}
+          tickCount={5}
+          formatValue={(v) => `${v.toFixed(1)} mm`}
+          hint="Outer bottom palm-safe margin"
+          onChange={(bottom_corner_guard_mm) =>
+            onZoneConfigChange({ ...zoneConfig, bottom_corner_guard_mm })
+          }
+        />
       </div>
 
       <div className="toggle-divider" />
@@ -122,7 +91,7 @@ export function AppGliderCard({
           onClick={onPreviewGlider}
         >
           <Eye size={13} strokeWidth={2.2} aria-hidden="true" />
-          <span>Preview</span>
+          <span>Preview switcher</span>
         </button>
       </div>
     </G2Surface>
